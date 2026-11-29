@@ -1,0 +1,180 @@
+{
+  "model": "M4",
+  "run_id": "m4-a0p001-20261129T080210Z-e9caa82f",
+  "timestamp_utc": "2026-11-29T08:02:10.169195+00:00",
+  "data_source_sha256": "55f28446acf03790fcb79475f0dc3bcd5b059889af2c681c5cdb6550d7d7fd91",
+  "processed_base_sha256": "0c02b83d2efc47b72dc85c855271950c19e6c9773d2d9c234d866480aa731bde",
+  "processed_splits_sha256": "cb5d5c6691204d084ec2cad21f6bf6d1fb92c7838d23161842b7599fa7e47114",
+  "split_version": "F1-05:cb5d5c6691204d084ec2cad21f6bf6d1fb92c7838d23161842b7599fa7e47114",
+  "config_path": "configs/experiment.json",
+  "config_sha256": "3100ee0eaa92e6c082562f07f8480e6d5ca2316c407a8b0c57265420dbb2fe5d",
+  "model_config_path": "configs/models/m4.json",
+  "model_config_sha256": "13305449ecde07fae76cd893ff927fbab8565b7d50b4929ad95b683b4b0a9ef9",
+  "model_config": {
+    "model": "M4",
+    "features": [
+      "EventName",
+      "LapNumber",
+      "Compound",
+      "FreshTyre",
+      "Stint",
+      "TyreLife",
+      "Driver",
+      "Team"
+    ],
+    "numeric_features": [
+      "LapNumber",
+      "Stint",
+      "FreshTyre"
+    ],
+    "tyre_life_feature": "TyreLife",
+    "categorical_features": [
+      "EventName",
+      "Compound",
+      "Driver",
+      "Team"
+    ],
+    "estimator": {
+      "fit_intercept": true,
+      "alpha_grid": [
+        0.001,
+        0.01,
+        0.1,
+        1.0,
+        10.0,
+        100.0,
+        1000.0,
+        10000.0
+      ]
+    },
+    "numeric_imputer": {
+      "strategy": "median"
+    },
+    "scaler": "StandardScaler",
+    "categorical_imputer": {
+      "strategy": "constant",
+      "fill_value": "UNKNOWN"
+    },
+    "encoder": {
+      "drop": null,
+      "handle_unknown": "ignore",
+      "sparse_output": false
+    },
+    "selection_rule": {
+      "primary_metric": "mae_s",
+      "tie_breaker_metric": "rmse_s",
+      "tie_breaking_threshold_seconds": 0.005
+    },
+    "validation_sample_row_id": "2024_Bahrain_Grand_Prix_R_VER_2"
+  },
+  "command": "uv run python -m scripts.train_m4",
+  "git_commit_hash": "3039680771d33c4b29bcbd28559fdb05807b8b6a",
+  "git_dirty_flag": true,
+  "code_files_sha256": {
+    "src/f1_lap_time/m4.py": "89f53bee230e4c79a61ea747a2adcd9d9de7dc7338715a771c8f2d43f4735867",
+    "src/f1_lap_time/evaluation.py": "3fcc6855daed75a67f06e4ab63ddde3e15055e928be56e75c76aa85c476151a5",
+    "scripts/train_m4.py": "e96d0c418c2af946dc818b356c23bbf8fb10be9014376df61dbb542b11de0a8a",
+    "scripts/score_predictions.py": "7099fcf43bcb7c77933353c1d01722d44b56d37ecf64fe94aa04e42223108155",
+    "src/f1_lap_time/data_preparation.py": "af6d1ea37f533d4d94d1703befcead42f1200dde59a5fe5093e5c77294dc2ad1",
+    "src/f1_lap_time/protocol.py": "b93ed264f89691d7012d017bba5526ba747a843f30caecc5a7a3668143454d71",
+    "scripts/prepare_data.py": "26e516501cb37ce448d69fcad53f3141073f4871e83001e65e6ed43927ebe1e6"
+  },
+  "uv_lock_sha256": "711352b5e948841d5c818992a88a868a9b79e952f53751de87d1233de6bbd6d0",
+  "python_version": "3.11.15",
+  "library_versions": {
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "joblib": "1.6.0"
+  },
+  "model_class": "Ridge",
+  "hyperparameters": {
+    "alpha": 0.001,
+    "copy_X": true,
+    "fit_intercept": true,
+    "max_iter": null,
+    "positive": false,
+    "random_state": null,
+    "solver": "auto",
+    "tol": 0.0001
+  },
+  "random_seed": null,
+  "features_list": [
+    "EventName",
+    "LapNumber",
+    "Compound",
+    "FreshTyre",
+    "Stint",
+    "TyreLife",
+    "Driver",
+    "Team"
+  ],
+  "n_output_features": 69,
+  "feature_scales": [
+    {
+      "feature": "LapNumber",
+      "train_median_imputed": 30.0,
+      "train_mean": 31.315167499302614,
+      "train_std": 18.10840868213811
+    },
+    {
+      "feature": "Stint",
+      "train_median_imputed": 2.0,
+      "train_mean": 2.1912864859381735,
+      "train_std": 1.0012307750258378
+    },
+    {
+      "feature": "FreshTyre",
+      "train_median_imputed": 1.0,
+      "train_mean": 0.769862805264626,
+      "train_std": 0.4209204988293226
+    },
+    {
+      "feature": "TyreLife_start",
+      "train_median_imputed": 12.0,
+      "train_mean": 13.440012172545837,
+      "train_std": 9.2869159149895
+    }
+  ],
+  "metrics": [
+    {
+      "model": "M4",
+      "run_id": "m4-a0p001-20261129T080210Z-e9caa82f",
+      "split": "train",
+      "n_laps": 39433,
+      "mae_s": 1.3787677080082612,
+      "rmse_s": 2.645335874610125,
+      "mse_s2": 6.997801889499316,
+      "r2": 0.9487519087229008
+    },
+    {
+      "model": "M4",
+      "run_id": "m4-a0p001-20261129T080210Z-e9caa82f",
+      "split": "validation",
+      "n_laps": 23426,
+      "mae_s": 2.279580275699017,
+      "rmse_s": 3.3415774610039914,
+      "mse_s2": 11.166139927889882,
+      "r2": 0.8910884232189923
+    }
+  ],
+  "artifact_path": "artifacts/M4/m4-a0p001-20261129T080210Z-e9caa82f/pipeline.joblib",
+  "artifact_sha256": "246a5f6ed1c0a1328660df13b7219a986f5f9d4d9927dad5f16424a37da2741b",
+  "predictions_sha256": "b8b346a1383a05fa7e5cd47dec5d9be97eca955d3bae8ce547de6f4be67fbd5e",
+  "validation_example": {
+    "row_id": "2024_Bahrain_Grand_Prix_R_VER_2",
+    "input": {
+      "EventName": "Bahrain Grand Prix",
+      "LapNumber": 2.0,
+      "Compound": "SOFT",
+      "FreshTyre": false,
+      "Stint": 1.0,
+      "TyreLife": 5.0,
+      "Driver": "VER",
+      "Team": "Red Bull Racing"
+    },
+    "y_pred_s": 99.18487998420348,
+    "y_true_s": 96.296
+  }
+}
