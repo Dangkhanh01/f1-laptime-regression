@@ -1,0 +1,6 @@
+column,n_laps,mae_s,mean_error_s,unseen_values,run_id
+EventName,694,11.174481926597696,-11.174481926597696,"[""Chinese Grand Prix""]",m3-20261201T051944Z-e3b0c430
+Compound,0,,,[],m3-20261201T051944Z-e3b0c430
+Driver,558,2.555965618810661,1.075862357999844,"[""BEA"", ""COL"", ""DOO""]",m3-20261201T051944Z-e3b0c430
+Team,4664,2.1120844494099638,0.44326302214140856,"[""Kick Sauber"", ""RB""]",m3-20261201T051944Z-e3b0c430
+ANY_CATEGORICAL,5829,3.0981646742313806,-0.7058674331307011,"{""EventName"": [""Chinese Grand Prix""], ""Compound"": [], ""Driver"": [""BEA"", ""COL"", ""DOO""], ""Team"": [""Kick Sauber"", ""RB""]}",m3-20261201T051944Z-e3b0c430

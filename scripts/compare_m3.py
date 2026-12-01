@@ -94,6 +94,24 @@ def compare_m3(root: Path, run_id: str) -> Path:
     coefs.loc["intercept"] = baseline["ols"].intercept_
     published = pd.read_csv(m2_dir / "coefficients.csv").set_index("feature")["coefficient_s"]
     pd.testing.assert_series_equal(coefs, published, check_names=False, rtol=1e-10, atol=1e-10)
+    stats = pd.read_csv(m2_dir / "scaler_statistics.csv").set_index("feature")
+    for name, branch, columns in preprocess.transformers_:
+        if name in {"numeric", "tyre_life"}:
+            labels = branch[0].get_feature_names_out(columns)
+            for actual, field in (
+                (branch[-2].statistics_, "median_imputed"),
+                (branch[-1].mean_, "mean"),
+                (branch[-1].scale_, "scale"),
+            ):
+                np.testing.assert_allclose(actual, stats.loc[labels, field], atol=1e-10, rtol=1e-10)
+    design = preprocess.transform(val[features])
+    from_published = (
+        design @ published.loc[preprocess.get_feature_names_out()].to_numpy()
+        + published["intercept"]
+    )
+    validation_replay = tables[1]["y_pred"].to_numpy()
+    np.testing.assert_allclose(validation_replay, from_published, atol=1e-9, rtol=0)
+    max_difference = float(np.max(np.abs(validation_replay - from_published)))
     paired = val[["row_id", "EventName", "Driver", "Team", TARGET_COLUMN]].set_index("row_id")
     for name, predictions in (("m2", replay), ("m3", saved)):
         per_lap = predictions.loc[predictions["split"] == "validation"].set_index("row_id")
@@ -102,6 +120,7 @@ def compare_m3(root: Path, run_id: str) -> Path:
     summary["m2_run_id"] = M2_RELEASE
     summary["m3_run_id"] = run_id
     summary["m2_replay_predictions_sha256"] = digest
+    summary["m2_max_diff_from_published_coefficients_s"] = max_difference
     summary["m2_matches_published_hash"] = digest == m2["predictions_sha256"]
     output = out / "comparison_with_m2.csv"
     with TemporaryDirectory(dir=out) as work:
