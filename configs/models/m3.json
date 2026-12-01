@@ -1,0 +1,42 @@
+{
+  "model": "M3",
+  "features": [
+    "EventName",
+    "LapNumber",
+    "Compound",
+    "FreshTyre",
+    "Stint",
+    "TyreLife",
+    "Driver",
+    "Team"
+  ],
+  "numeric_features": [
+    "LapNumber",
+    "Stint",
+    "FreshTyre"
+  ],
+  "tyre_life_feature": "TyreLife",
+  "categorical_features": [
+    "EventName",
+    "Compound",
+    "Driver",
+    "Team"
+  ],
+  "estimator": {
+    "fit_intercept": true
+  },
+  "numeric_imputer": {
+    "strategy": "median"
+  },
+  "scaler": "StandardScaler",
+  "categorical_imputer": {
+    "strategy": "constant",
+    "fill_value": "UNKNOWN"
+  },
+  "encoder": {
+    "drop": "first",
+    "handle_unknown": "ignore",
+    "sparse_output": false
+  },
+  "validation_sample_row_id": "2024_Bahrain_Grand_Prix_R_VER_2"
+}
