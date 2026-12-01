@@ -1,0 +1,34 @@
+feature,coefficient_s,run_id
+numeric__LapNumber,-0.5419458464745781,m2-20261201T215820Z-f55a18c1
+numeric__Stint,-0.21129523454192745,m2-20261201T215820Z-f55a18c1
+numeric__FreshTyre,-0.062177117754974406,m2-20261201T215820Z-f55a18c1
+tyre_life__TyreLife_start,-0.09457357047213463,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Australian Grand Prix,-6.863107220320844,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Austrian Grand Prix,-19.612329888132802,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Azerbaijan Grand Prix,17.566231541085322,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Bahrain Grand Prix,7.863522048842065,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Belgian Grand Prix,22.50701256749991,m2-20261201T215820Z-f55a18c1
+categorical__EventName_British Grand Prix,2.7425867031838944,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Canadian Grand Prix,-12.316009319470815,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Dutch Grand Prix,-14.192862230827249,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Emilia Romagna Grand Prix,-9.085445615641552,m2-20261201T215820Z-f55a18c1
+categorical__EventName_French Grand Prix,8.813195500366628,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Hungarian Grand Prix,-5.998426285064591,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Italian Grand Prix,-4.111005934130832,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Japanese Grand Prix,6.76428120109273,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Las Vegas Grand Prix,8.188742300111853,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Mexico City Grand Prix,-6.435884663286263,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Miami Grand Prix,3.9269604614991755,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Monaco Grand Prix,-10.356588337359577,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Qatar Grand Prix,-2.2231407863922046,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Saudi Arabian Grand Prix,4.315251088734432,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Singapore Grand Prix,13.418130069630731,m2-20261201T215820Z-f55a18c1
+categorical__EventName_Spanish Grand Prix,-6.585341798058207,m2-20261201T215820Z-f55a18c1
+categorical__EventName_São Paulo Grand Prix,-14.227202576091948,m2-20261201T215820Z-f55a18c1
+categorical__EventName_United States Grand Prix,11.894508545282022,m2-20261201T215820Z-f55a18c1
+categorical__Compound_INTERMEDIATE,13.743996345243572,m2-20261201T215820Z-f55a18c1
+categorical__Compound_MEDIUM,0.34482219540562875,m2-20261201T215820Z-f55a18c1
+categorical__Compound_SOFT,0.8517143811835076,m2-20261201T215820Z-f55a18c1
+categorical__Compound_UNKNOWN,0.356653458557842,m2-20261201T215820Z-f55a18c1
+categorical__Compound_WET,17.76090476585456,m2-20261201T215820Z-f55a18c1
+intercept,90.52113389064372,m2-20261201T215820Z-f55a18c1
