@@ -65,6 +65,27 @@ class TyreLifeToStartTransformer(TransformerMixin, BaseEstimator):
         return np.asarray(["TyreLife_start"], dtype=object)
 
 
+class DeriveTyreLifeStart(TransformerMixin, BaseEstimator):
+    """Validate and replace TyreLife in the input frame before selecting columns."""
+
+    def fit(self, frame: pd.DataFrame, y: Any = None) -> "DeriveTyreLifeStart":
+        self.transform(frame)
+        self.n_features_in_ = frame.shape[1]
+        self.feature_names_in_ = np.asarray(frame.columns, dtype=object)
+        return self
+
+    def transform(self, frame: pd.DataFrame) -> pd.DataFrame:
+        values = TyreLifeToStartTransformer().transform(frame[["TyreLife"]])
+        return frame.drop(columns=["TyreLife", "TyreLife_start"], errors="ignore").assign(
+            TyreLife_start=values[:, 0]
+        )
+
+    def get_feature_names_out(self, input_features=None) -> np.ndarray:
+        names = self.feature_names_in_ if input_features is None else input_features
+        original = [name for name in names if name not in ("TyreLife", "TyreLife_start")]
+        return np.asarray([*original, "TyreLife_start"], dtype=object)
+
+
 class NumericFloatTransformer(TransformerMixin, BaseEstimator):
     def fit(self, frame: pd.DataFrame, y: Any = None) -> "NumericFloatTransformer":
         self.transform(frame)
@@ -112,9 +133,7 @@ def build_m2(config: dict[str, Any]) -> Pipeline:
     numeric = make_pipeline(
         NumericFloatTransformer(), SimpleImputer(**config["numeric_imputer"]), StandardScaler()
     )
-    tyre_life = make_pipeline(
-        TyreLifeToStartTransformer(), SimpleImputer(**config["numeric_imputer"]), StandardScaler()
-    )
+    tyre_life = make_pipeline(SimpleImputer(**config["numeric_imputer"]), StandardScaler())
     categorical = make_pipeline(
         SimpleImputer(missing_values=pd.NA, **config["categorical_imputer"]),
         OneHotEncoder(**encoder),
@@ -122,8 +141,14 @@ def build_m2(config: dict[str, Any]) -> Pipeline:
     preprocess = ColumnTransformer(
         [
             ("numeric", numeric, partial(observed_columns, names=numeric_features)),
-            ("tyre_life", tyre_life, partial(observed_columns, names=[tyre_life_feature])),
+            ("tyre_life", tyre_life, partial(observed_columns, names=["TyreLife_start"])),
             ("categorical", categorical, partial(observed_columns, names=categorical_features)),
         ]
     )
-    return Pipeline([("preprocess", preprocess), ("ols", LinearRegression(**estimator))])
+    return Pipeline(
+        [
+            ("derive_tyre_life", DeriveTyreLifeStart()),
+            ("preprocess", preprocess),
+            ("ols", LinearRegression(**estimator)),
+        ]
+    )

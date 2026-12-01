@@ -35,12 +35,15 @@ def test_tyre_life_is_converted_before_imputation(config, train):
     pipeline = build_m2(config).fit(train, TARGET)
     tyre_life = pipeline["preprocess"].named_transformers_["tyre_life"]
     raw = pd.DataFrame({"TyreLife": [1.0, 3.0, 5.0, pd.NA, np.nan]})
-    converted = tyre_life[0].transform(raw)
+    converted = pipeline["derive_tyre_life"].transform(raw)["TyreLife_start"].to_numpy()
     assert converted.dtype == np.float64
-    np.testing.assert_array_equal(converted[:, 0], [0.0, 2.0, 4.0, np.nan, np.nan])
-    np.testing.assert_array_equal(tyre_life[1].statistics_, [2.0])
-    np.testing.assert_array_equal(tyre_life[1].transform(converted)[:, 0], [0, 2, 4, 2, 2])
+    np.testing.assert_array_equal(converted, [0.0, 2.0, 4.0, np.nan, np.nan])
+    np.testing.assert_array_equal(tyre_life[0].statistics_, [2.0])
+    converted_frame = pd.DataFrame({"TyreLife_start": converted})
+    np.testing.assert_array_equal(tyre_life[0].transform(converted_frame)[:, 0], [0, 2, 4, 2, 2])
     assert tyre_life.get_feature_names_out().tolist() == ["TyreLife_start"]
+    with_extra_column = train[train.columns[::-1]].assign(TyreLife_start=1000)
+    np.testing.assert_array_equal(pipeline.predict(with_extra_column), pipeline.predict(train))
 
 
 @pytest.mark.parametrize(
@@ -92,9 +95,9 @@ def test_train_statistics_unseen_categories_and_reload(config, train, tmp_path):
     np.testing.assert_allclose(
         numeric[2].scale_, np.std([[2, 1, 1], [3, 3, 0], [7, 3, 1], [3, 3, 1]], axis=0)
     )
-    np.testing.assert_array_equal(tyre_life[1].statistics_, [2])
-    np.testing.assert_array_equal(tyre_life[2].mean_, [2])
-    np.testing.assert_allclose(tyre_life[2].scale_, [np.std([0, 2, 4, 2])])
+    np.testing.assert_array_equal(tyre_life[0].statistics_, [2])
+    np.testing.assert_array_equal(tyre_life[1].mean_, [2])
+    np.testing.assert_allclose(tyre_life[1].scale_, [np.std([0, 2, 4, 2])])
     assert [values.tolist() for values in encoder.categories_] == [
         ["A", "B"],
         ["HARD", "SOFT", "UNKNOWN"],
@@ -119,7 +122,15 @@ def test_all_missing_fit_column_is_dropped(config, train, empty_column):
     }.get(empty_column, 500)
     np.testing.assert_array_equal(pipeline.predict(validation), pipeline.predict(modified))
     feature_names = pipeline["preprocess"].get_feature_names_out()
+    assert list(pipeline[:-1].get_feature_names_out()) == list(feature_names)
     assert all(empty_column not in name for name in feature_names)
+
+
+@pytest.mark.parametrize("value", [0, np.inf, "5"])
+def test_invalid_tyre_life_raises_even_when_train_column_is_all_missing(config, train, value):
+    pipeline = build_m2(config).fit(train.assign(TyreLife=np.nan), TARGET)
+    with pytest.raises(ValueError, match="TyreLife"):
+        pipeline.predict(train.assign(TyreLife=value))
 
 
 @pytest.mark.parametrize(
