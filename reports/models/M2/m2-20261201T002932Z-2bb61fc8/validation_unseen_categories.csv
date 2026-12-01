@@ -1,0 +1,4 @@
+column,n_laps,mae_s,mean_error_s,unseen_values,run_id
+EventName,694,10.813202929503433,-10.813202929503433,"[""Chinese Grand Prix""]",m2-20261201T002932Z-2bb61fc8
+Compound,0,,,[],m2-20261201T002932Z-2bb61fc8
+ANY_CATEGORICAL,694,10.813202929503433,-10.813202929503433,"{""EventName"": [""Chinese Grand Prix""], ""Compound"": []}",m2-20261201T002932Z-2bb61fc8
