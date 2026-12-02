@@ -35,7 +35,7 @@ def test_m3_preserves_m2_transforms_and_adds_only_identity(train, tmp_path):
     m3 = build_m3(json.loads((CONFIGS / "m3.json").read_text())).fit(train, target)
 
     def design(model):
-        transform = model["preprocess"]
+        transform = model[:-1]
         return pd.DataFrame(transform.transform(train), columns=transform.get_feature_names_out())
 
     base, extended = design(m2), design(m3)
@@ -51,10 +51,9 @@ def test_m3_preserves_m2_transforms_and_adds_only_identity(train, tmp_path):
     with pytest.warns(UserWarning, match="unknown categories"):
         np.testing.assert_array_equal(joblib.load(path).predict(new), m3.predict(sample))
     tyre = m3["preprocess"].named_transformers_["tyre_life"]
-    np.testing.assert_allclose(
-        tyre[0].transform(train[["TyreLife"]])[:, 0], [0, 1, np.nan, 3], equal_nan=True
-    )
-    assert tyre[1].statistics_[0] == 1
+    derived = m3["derive_tyre_life"].transform(train)["TyreLife_start"]
+    np.testing.assert_allclose(derived, [0, 1, np.nan, 3], equal_nan=True)
+    assert tyre["simpleimputer"].statistics_[0] == 1
 
 
 @pytest.mark.parametrize("name", ["Driver", "Team"])

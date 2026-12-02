@@ -229,6 +229,84 @@ lap = pd.DataFrame([sample["input"]])
 assert abs(model.predict(lap)[0] - sample["y_pred_s"]) < 1e-9
 ```
 
+### Bàn giao M2 của Nguyên
+
+`m2-20261201T215820Z-f55a18c1` là run M2 dùng cho F1-07. Run này có kiểm tra tuổi lốp
+trước khi chọn cột và tái tạo cả bốn metric train/validation của run cũ với sai lệch
+tuyệt đối dưới `1e-12`. OLS có intercept và giữ sáu đầu vào đã chốt ở mục 1.
+[Điểm train và validation](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/scores.csv) ·
+[Metadata, hash và vòng mẫu](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/metadata.json)
+
+**So sánh với M1.** Dùng CSV gốc của M1 `m1-20261128T100841Z-eeeb6586` và CSV của
+run M2 ở trên. Sau khi đối chiếu hash và chấm độc lập, ghép 1:1 theo `row_id` trên
+23.426 vòng validation. MAE giảm từ **3,435 s** xuống **2,413 s** (Δ M2 − M1 là
+**−1,022 s**), giảm ở 16/24 chặng.
+
+- **Singapore GP.** Trên cùng 1.109 vòng, cả hai model dự đoán chậm hơn thực tế.
+  Sai số có dấu trung bình giảm từ +8,907 s xuống +5,656 s, và sai số tuyệt đối
+  giảm trên cả 1.109 vòng. Kết quả đo chênh lệch của cả nhóm biến lốp và stint.
+- **Chinese GP.** Đây là chặng mới duy nhất. Trên cùng 694 vòng, MAE tăng từ 10,776 s
+  lên 10,813 s. M2 dự đoán nhanh hơn thực tế trung bình 10,813 s. OLS mã hóa chặng
+  mới giống chặng tham chiếu Abu Dhabi GP. Validation có 0 vòng mang nhãn `Compound` mới.
+  [Bảng ghép M2–M1 theo chặng](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/validation_vs_m1.csv) ·
+  [Bảng nhãn mới](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/validation_unseen_categories.csv)
+
+**Hệ số.** Khi giữ các đầu vào còn lại cố định, tăng `LapNumber` một độ lệch chuẩn
+train (18,108 vòng) ứng với dự đoán giảm 0,542 s. Tăng `TyreLife_start` một độ lệch
+chuẩn train (9,287 vòng lốp) ứng với dự đoán giảm 0,095 s. `SOFT` ứng với dự đoán
+tăng 0,852 s so với `HARD`. Nhóm tham chiếu của `EventName` là Abu Dhabi GP. Các
+chênh lệch này mô tả dự đoán của pipeline khi giữ các biến còn lại cố định.
+[Hệ số và intercept](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/coefficients.csv) ·
+[Thống kê scaler](../../reports/models/M2/m2-20261201T215820Z-f55a18c1/scaler_statistics.csv)
+
+#### Nạp M2 cho F1-07
+
+Truyền một `DataFrame` với các cột gốc sau. Dùng `None` hoặc `NaN` khi để trống giá trị.
+
+| Cột | Kiểu | Ý nghĩa và đơn vị |
+|---|---|---|
+| `EventName` | Chuỗi | Tên chặng theo dữ liệu |
+| `LapNumber` | Số nguyên hoặc thực | Số thứ tự vòng đua, từ 1 |
+| `Compound` | Chuỗi | Nhãn loại lốp gốc, ví dụ `SOFT` |
+| `FreshTyre` | Boolean | Cờ lốp mới ở đầu stint |
+| `Stint` | Số nguyên hoặc thực | Số thứ tự stint, từ 1 |
+| `TyreLife` | Số hữu hạn ≥ 1 hoặc giá trị khuyết | Số vòng của bộ lốp tính đến hết vòng hiện tại |
+
+Ô tuổi lốp trên demo là số vòng đã chạy **trước** vòng dự đoán. Cộng 1 vào số vòng
+người dùng nhập để tạo `TyreLife`. Ô trống truyền giá trị khuyết. Pipeline tự
+chuyển sang `TyreLife_start` trước khi điền thiếu.
+
+Đặt file `pipeline.joblib` từ gói bàn giao local vào đường dẫn `artifact_path` bên
+dưới. Chạy đoạn sau từ gốc repo để xác minh SHA-256 trước khi nạp bằng `joblib` và
+đối chiếu vòng mẫu `2024_Bahrain_Grand_Prix_R_VER_2` (**100,57496862931467 s**).
+
+```python
+from pathlib import Path
+import json
+import joblib
+import pandas as pd
+from f1_lap_time.protocol import sha256_file
+
+report = Path("reports/models/M2/m2-20261201T215820Z-f55a18c1")
+meta = json.loads((report / "metadata.json").read_text(encoding="utf-8"))
+artifact = Path(meta["artifact_path"])
+assert sha256_file(artifact) == meta["artifact_sha256"]
+model = joblib.load(artifact)
+sample = meta["validation_example"]
+lap = pd.DataFrame([sample["input"]])
+assert abs(model.predict(lap)[0] - sample["y_pred_s"]) < 1e-9
+```
+
+Sau khi kiểm tra F1-05 ở mục 2, chạy `uv run python -m scripts.train_m2` để tái
+tạo. Lệnh in đường dẫn báo cáo mới và ghi file local vào `artifacts/M2/<run_id>/`.
+Dùng metadata đi kèm để kiểm tra binary của lần tái tạo. Để tái tạo bảng ghép từ
+hai CSV dự đoán local, chạy lệnh sau với metadata tương ứng của hai run. Có thể
+chạy `uv run python -m scripts.train_m1` để tạo lại dự đoán M1 nếu cần.
+
+```text
+uv run python -m scripts.compare_m2_to_m1 --m1-metadata <m1-metadata.json> --m2-metadata <m2-metadata.json> --output tmp/validation_vs_m1.csv
+```
+
 ### Bàn giao M3 của Khang
 
 M3 dùng cùng pipeline OLS với M2 của Nguyên và thêm hai biến phân loại `Driver`, `Team`.

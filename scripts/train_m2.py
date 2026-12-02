@@ -96,9 +96,10 @@ def _write_scaler_statistics(reports: Path, preprocess: ColumnTransformer, run_i
     for name, branch, columns in preprocess.transformers_:
         if name not in ("numeric", "tyre_life") or not columns:
             continue
-        transformer, imputer, scaler = (step for _, step in branch.steps)
+        imputer = branch.named_steps["simpleimputer"]
+        scaler = branch.named_steps["standardscaler"]
         for feature, mean, scale, median in zip(
-            transformer.get_feature_names_out(columns),
+            columns,
             scaler.mean_,
             scaler.scale_,
             imputer.statistics_,
