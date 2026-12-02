@@ -49,10 +49,19 @@ thế nào khi giữ các đầu vào khác cố định.
 
 ## Bàn giao và nghiệm thu
 
-1. Danh nhận bốn `run_id`, pipeline, bảng MAE validation có đánh dấu mô hình thắng
-   và đầu ra final test từ F1-06. Đặt từng `pipeline.joblib` ở `artifact_path`,
-   kiểm tra SHA-256 với metadata trước khi nạp. Khi thiếu binary, dùng hướng dẫn khôi
-   phục của run hoặc lấy bản gốc. Khi một pipeline lỗi, nêu tên mô hình và vẫn cho
+1. **Danh bắt đầu từ repo.** Clone đủ lịch sử Git, rồi chạy ở gốc repo:
+
+   ```sh
+   uv sync --locked --python 3.11.9
+   uv run --locked python -m scripts.restore_pipelines
+   uv run --locked python -m scripts.final_evaluation
+   ```
+
+   Lệnh đầu tiên đồng bộ môi trường. Hai lệnh sau khôi phục bốn pipeline đúng
+   SHA-256 và kiểm tra vòng mẫu trên máy làm app. Danh lấy bốn `run_id`, MAE
+   validation và cờ model thắng từ [bảng so sánh](../../reports/models/comparison.csv).
+   Dùng CSV và JSON 2025 đã chấm trong [kết quả F1-06](F1-06-models-evaluation.md).
+   Khi một pipeline lỗi trong app, nêu tên mô hình và vẫn cho
    xem kết quả của các pipeline nạp được.
 2. Tạo `app/main.py`, dùng lại pipeline trong `src/f1_lap_time/`. Thêm vào
    [README dự án](../../README.md) lệnh chạy từ gốc repo và cách lấy artifact. Trong
