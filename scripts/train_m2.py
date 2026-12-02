@@ -2,6 +2,7 @@
 
 import json
 import platform
+from collections.abc import Callable
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -13,6 +14,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
 
 from f1_lap_time.data_preparation import TARGET_COLUMN
 from f1_lap_time.evaluation import ROOT, load_evaluation_data, read_predictions, score_predictions
@@ -121,8 +123,19 @@ def _reference_categories(preprocess: ColumnTransformer) -> dict[str, str]:
 
 
 def train_m2(root: Path) -> Path:
+    return train_tyre_ols(root, MODEL_CONFIG, COMMAND, CODE_PATHS, build_m2)
+
+
+def train_tyre_ols(
+    root: Path,
+    model_config: str,
+    command: str,
+    code_paths: tuple[str, ...],
+    build_pipeline: Callable[[dict[str, Any]], Pipeline],
+) -> Path:
     frames, release = load_evaluation_data(root)
-    config = json.loads((root / MODEL_CONFIG).read_text("utf-8"))
+    config = json.loads((root / model_config).read_text("utf-8"))
+    model = config["model"]
     features = config["features"]
     train, val = frames["train"], frames["validation"]
     sample_id = config["validation_sample_row_id"]
@@ -130,11 +143,11 @@ def train_m2(root: Path) -> Path:
     if len(sample) != 1:
         raise ValueError(f"Expected one validation lap with row_id {sample_id!r}")
     now = datetime.now(timezone.utc)
-    run_id = f"m2-{now:%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
+    run_id = f"{model.lower()}-{now:%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
     commit, dirty = get_git_info(root)
-    pipeline = build_m2(config).fit(train[features], train[TARGET_COLUMN])
-    artifact_dir = root / "artifacts/M2" / run_id
-    report_dir = root / "reports/models/M2" / run_id
+    pipeline = build_pipeline(config).fit(train[features], train[TARGET_COLUMN])
+    artifact_dir = root / "artifacts" / model / run_id
+    report_dir = root / "reports/models" / model / run_id
     artifact_dir.parent.mkdir(parents=True, exist_ok=True)
     report_dir.parent.mkdir(parents=True, exist_ok=True)
 
@@ -189,13 +202,13 @@ def train_m2(root: Path) -> Path:
             "split_version": f"F1-05:{splits_sha256}",
             "config_path": "configs/experiment.json",
             "config_sha256": release["config_sha256"],
-            "model_config_path": MODEL_CONFIG,
-            "model_config_sha256": sha256_file(root / MODEL_CONFIG),
+            "model_config_path": model_config,
+            "model_config_sha256": sha256_file(root / model_config),
             "model_config": config,
-            "command": COMMAND,
+            "command": command,
             "git_commit_hash": commit,
             "git_dirty_flag": dirty,
-            "code_files_sha256": {path: sha256_file(root / path) for path in CODE_PATHS},
+            "code_files_sha256": {path: sha256_file(root / path) for path in code_paths},
             "uv_lock_sha256": sha256_file(root / "uv.lock"),
             "python_version": platform.python_version(),
             "library_versions": {

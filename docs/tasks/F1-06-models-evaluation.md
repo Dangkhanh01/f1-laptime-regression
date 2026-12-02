@@ -306,3 +306,92 @@ chạy `uv run python -m scripts.train_m1` để tạo lại dự đoán M1 nế
 ```text
 uv run python -m scripts.compare_m2_to_m1 --m1-metadata <m1-metadata.json> --m2-metadata <m2-metadata.json> --output tmp/validation_vs_m1.csv
 ```
+
+### Bàn giao M3 của Khang
+
+M3 dùng cùng pipeline OLS với M2 của Nguyên và thêm hai biến phân loại `Driver`, `Team`.
+Để kiểm chứng trên code hiện tại, sau bước kiểm tra F1-05 ở mục 2, chạy
+`uv run python -m scripts.train_m3`. Lệnh sinh run mới và in thư mục chứa kết quả.
+Dùng tên thư mục đó cho `uv run python -m scripts.compare_m3 --run-id RUN_ID`.
+
+Run bàn giao là [m3-20261201T051944Z-e3b0c430](../../reports/models/M3/m3-20261201T051944Z-e3b0c430/metadata.json).
+[Bảng điểm](../../reports/models/M3/m3-20261201T051944Z-e3b0c430/scores.csv) ghi toàn bộ
+bốn metric. Trên 23.426 vòng validation 2024, MAE giảm từ 2,412556 s (M2) xuống
+2,260398 s (M3). Trên 5.222 vòng có nhãn tay đua hoặc đội mới, MAE tăng từ 2,099916 s
+lên 2,159516 s. Trên 18.204 vòng có cả hai nhãn đã gặp, MAE giảm từ 2,502240 s xuống
+2,289338 s. Nhãn đội giữ nguyên tên từ nguồn, nên một tên đội mới chỉ có nghĩa là
+tên đó chưa xuất hiện trên train. [Đối chiếu theo vòng, nhóm và chặng](../../reports/models/M3/m3-20261201T051944Z-e3b0c430/comparison_with_m2.csv)
+
+**Azerbaijan 2024.** Đây là chặng có MAE tăng nhiều nhất trong 24 chặng validation.
+Trên cùng 881 vòng, MAE của M2 là 0,901 s và của M3 là 1,294 s, tăng 0,393 s.
+Sai số có dấu trung bình (`y_pred - y_true`) lần lượt là −0,514 s và −1,110 s.
+Cả hai dự đoán vòng nhanh hơn thực tế tính trung bình. Khi thêm tay đua và đội rồi fit
+lại OLS, dự đoán trung bình tại chặng này giảm thêm 0,596 s, làm độ lệch theo hướng đó lớn hơn.
+
+**Ba hệ số của M3.** Các so sánh dưới đây giữ cố định các đầu vào còn lại.
+[Bảng hệ số](../../reports/models/M3/m3-20261201T051944Z-e3b0c430/coefficients.csv) ·
+[Thống kê chuẩn hóa trên train](../../reports/models/M3/m3-20261201T051944Z-e3b0c430/scaler_statistics.csv)
+
+- `FreshTyre` có hệ số −0,05147 s trên một độ lệch chuẩn train. Biến đổi từ 0 (lốp đã
+  dùng ở đầu stint) sang 1 (lốp mới ở đầu stint) tương ứng dự đoán giảm
+  0,05147 / 0,42092 ≈ 0,122 s.
+- `Driver_VER` có hệ số −0,312 s so với mã tay đua tham chiếu `ALB` trong phương
+  trình đã fit. `Team_Red Bull Racing` có hệ số −0,256 s so với đội tham chiếu
+  `Alfa Romeo`. Trên vòng mẫu của VER, tổng hai số hạng là −0,567 s. Tay đua và đội
+  thường đi cùng nhau, nên các hệ số riêng lẻ phụ thuộc vào cách mô hình phân bổ phần
+  chênh lệch giữa hai biến. Chúng mô tả dự đoán của run này và chỉ hỗ trợ diễn giải
+  trong phạm vi những tổ hợp quan sát được.
+
+Lệnh đối chiếu tái tạo M2 từ config của run đã chốt `m2-20261201T215820Z-f55a18c1`,
+kiểm tra metric, hệ số và thống kê scaler rồi ghép dự đoán theo `row_id`. SHA-256 của
+CSV M2 tái tạo dùng trong bảng khớp metadata của run M2 này. Dự đoán validation cũng
+khớp phép tính từ các hệ số M2 đã công bố, với chênh lệch tối đa 0 s trong lượt tạo bảng.
+
+#### Khôi phục và nạp M3 cho F1-07
+
+Nếu thiếu binary đã chốt, chạy từ gốc repo để tái tạo tại commit ghi trong metadata:
+
+```sh
+git worktree add --detach ../f1-m3-locked a9a49cffdd42e0e05e3f1aab4b786ad873e6597b
+cd ../f1-m3-locked
+uv sync --locked
+uv run python -m scripts.prepare_data
+uv run python -m scripts.check_prepared_data --reference reports/data-preparation/checks.json --report tmp/f1-05-checks.json
+uv run python -m scripts.train_m3
+```
+
+Lấy tên thư mục kết quả làm run ID tái tạo. Từ `artifacts/M3/<run_id tái tạo>/` trong
+worktree, lấy `pipeline.joblib` và `predictions.csv` và đặt vào
+`artifacts/M3/m3-20261201T051944Z-e3b0c430/` ở repo chính. SHA-256 của cả hai file phải
+khớp metadata run đã chốt. Giữ run ID của lượt kiểm chứng trên HEAD cho kết quả của
+lượt đó vì binary sinh ở HEAD có thể có hash khác.
+Sau khi khôi phục, dùng `uv run python -m scripts.compare_m3 --run-id m3-20261201T051944Z-e3b0c430`
+từ gốc repo chính để tạo lại bảng đối chứng của run đã chốt.
+
+Demo truyền một `DataFrame` có tám cột gốc. Bốn cột chuỗi là `EventName`, `Compound`, `Driver`, `Team`.
+`LapNumber` là số thứ tự vòng, `Stint` là số thứ tự stint, `FreshTyre` là boolean chỉ
+lốp mới ở đầu stint, và `TyreLife` là tuổi lốp tính tới cuối vòng (đơn vị vòng).
+Nếu demo nhận số vòng đã chạy trước vòng dự đoán, cộng 1 để tạo `TyreLife`. Pipeline tự
+trừ 1 và xử lý giá trị khuyết như M2.
+
+Từ gốc repo chính, kiểm tra hash trước khi nạp và đối chiếu vòng mẫu chung
+`2024_Bahrain_Grand_Prix_R_VER_2` (99,18487834154968 s):
+
+```python
+import json
+from pathlib import Path
+
+import joblib
+import pandas as pd
+
+from f1_lap_time.protocol import sha256_file
+
+report = Path("reports/models/M3/m3-20261201T051944Z-e3b0c430")
+meta = json.loads((report / "metadata.json").read_text(encoding="utf-8"))
+artifact = Path(meta["artifact_path"])
+assert sha256_file(artifact) == meta["artifact_sha256"]
+assert sha256_file(artifact.with_name("predictions.csv")) == meta["predictions_sha256"]
+model = joblib.load(artifact)
+sample = meta["validation_example"]
+assert abs(model.predict(pd.DataFrame([sample["input"]]))[0] - sample["y_pred_s"]) < 1e-9
+```

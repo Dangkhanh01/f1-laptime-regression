@@ -101,34 +101,43 @@ class NumericFloatTransformer(TransformerMixin, BaseEstimator):
 
 
 def build_m2(config: dict[str, Any]) -> Pipeline:
+    return build_tyre_ols(config, model="M2", identity_features=())
+
+
+def build_tyre_ols(
+    config: dict[str, Any], *, model: str, identity_features: tuple[str, ...]
+) -> Pipeline:
+    expected = (*EXPECTED_M2_FEATURES, *identity_features)
     features = config.get("features", [])
     if (
-        config.get("model") != "M2"
+        config.get("model") != model
         or not isinstance(features, list)
-        or len(features) != len(EXPECTED_M2_FEATURES)
-        or any(features.count(name) != 1 for name in EXPECTED_M2_FEATURES)
+        or len(features) != len(expected)
+        or any(features.count(name) != 1 for name in expected)
     ):
-        raise ValueError("M2 requires each expected feature exactly once")
+        raise ValueError(f"{model} requires each expected feature exactly once")
     numeric_features = config.get("numeric_features")
     tyre_life_feature = config.get("tyre_life_feature")
     categorical_features = config.get("categorical_features")
     if (
         numeric_features != ["LapNumber", "Stint", "FreshTyre"]
         or tyre_life_feature != "TyreLife"
-        or categorical_features != ["EventName", "Compound"]
+        or categorical_features != ["EventName", "Compound", *identity_features]
     ):
-        raise ValueError("Invalid M2 numeric, tyre life or categorical feature groups")
+        raise ValueError(f"Invalid {model} numeric, tyre life or categorical feature groups")
 
     estimator = config.get("estimator", {})
     encoder = config.get("encoder", {})
     if config.get("scaler") != "StandardScaler" or estimator.get("fit_intercept") is not True:
-        raise ValueError("M2 requires StandardScaler and OLS with an intercept")
+        raise ValueError(f"{model} requires StandardScaler and OLS with an intercept")
     if (
         encoder.get("drop") != "first"
         or encoder.get("handle_unknown") != "ignore"
         or encoder.get("sparse_output") is not False
     ):
-        raise ValueError("M2 requires dense drop-first encoding that ignores unknown categories")
+        raise ValueError(
+            f"{model} requires dense drop-first encoding that ignores unknown categories"
+        )
 
     numeric = make_pipeline(
         NumericFloatTransformer(), SimpleImputer(**config["numeric_imputer"]), StandardScaler()
