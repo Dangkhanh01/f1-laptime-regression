@@ -16,7 +16,7 @@ Các trang dưới đây là hướng dẫn kỹ thuật để biết làm ở f
 | [#4](https://github.com/Dangkhanh01/f1-laptime-regression/issues/4) | [F1-04 — EDA](F1-04-exploratory-analysis.md) | Khang | Sau inventory và ranh giới split |
 | [#8](https://github.com/Dangkhanh01/f1-laptime-regression/issues/8) | [F1-05 — Chuẩn bị dữ liệu chung](F1-05-shared-data-preparation.md) | Nguyên | Sau protocol và EDA |
 | [#5](https://github.com/Dangkhanh01/f1-laptime-regression/issues/5) | [F1-06 — Mô hình và đánh giá](F1-06-models-evaluation.md) | Cả nhóm, mỗi người một model | Sau dữ liệu nền/split từ F1-05 |
-| [#6](https://github.com/Dangkhanh01/f1-laptime-regression/issues/6) | [F1-07 — Ứng dụng demo](F1-07-demo-app.md) | Danh | Làm phần 2024 khi có bốn pipeline, hoàn tất phần 2025 khi nhận kết quả final test |
+| [#6](https://github.com/Dangkhanh01/f1-laptime-regression/issues/6) | [F1-07 — Ứng dụng demo](F1-07-demo-app.md) | Danh | Sau F1-06, tự khôi phục bốn pipeline từ repo và dùng kết quả 2025 đã lưu để làm app |
 | [#7](https://github.com/Dangkhanh01/f1-laptime-regression/issues/7) | [F1-08 — Báo cáo và nộp bài](F1-08-report-outline.md) | Khang tổng hợp, cả nhóm viết | Viết sau EDA, nhận app F1-07 và video F1-09 để hoàn tất gói nộp |
 | Chờ gán Issue riêng | [F1-09 — Quay video demo](F1-09-demo-video.md) | Nguyên | Soạn lời dẫn theo đặc tả, quay sau khi Danh bàn giao app F1-07 |
 

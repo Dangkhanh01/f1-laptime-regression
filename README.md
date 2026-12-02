@@ -6,7 +6,7 @@ các mô hình và diễn giải kết quả trên dữ liệu nhiều mùa gi�
 
 **Trạng thái:** đã có cấu trúc, môi trường, kiểm kê dữ liệu F1-02, giao thức thực nghiệm F1-03,
 [notebook EDA F1-04 trên tập train](docs/eda-findings.ipynb) và pipeline chuẩn bị dữ liệu chung F1-05.
-Bốn mô hình đã có [kết quả validation 2024](docs/tasks/F1-06-models-evaluation.md).
+Bốn mô hình đã có [bảng so sánh validation 2024 và kết quả final test 2025 của M4](docs/tasks/F1-06-models-evaluation.md).
 Nhóm đã chốt đặc tả [app Streamlit do Danh phụ trách](docs/tasks/F1-07-demo-app.md)
 và [video do Nguyên phụ trách](docs/tasks/F1-09-demo-video.md).
 

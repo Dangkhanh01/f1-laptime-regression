@@ -6,6 +6,41 @@
 pipeline cho Danh để so sánh trực tiếp trên validation 2024 trong app. Khánh khóa mô hình
 thắng rồi đánh giá một lần trên final test 2025. [Giao thức F1-03](../experiment-protocol.md) · [Cấu hình thực nghiệm](../../configs/experiment.json)
 
+## Kết quả bàn giao cho Danh và Khang
+
+Trên cùng 23.426 vòng validation 2024, MAE lần lượt là 3,43487 s (M1), 2,41256 s (M2),
+2,26040 s (M3) và **2,24878 s (M4)**. M4 hơn M3 0,01162 s, vượt ngưỡng phá hòa
+0,005 s. Commit `0f0bd3b` khóa **M4 Ridge, alpha = 10** đã fit trên train, run
+`m4-a10-20261202T043843Z-6db65b4f`, trước lượt dự đoán final test duy nhất.
+[Bảng điểm train và validation, run ID và model thắng](../../reports/models/comparison.csv) ·
+[Config, hash, phiên bản và hệ số của run thắng](../../reports/models/M4/README.md)
+
+Trên **21.782 vòng final test 2025**, M4 đạt **MAE 2,52570 s**, RMSE 3,30162 s,
+MSE 10,90070 s² và R² 0,90343. Có **11.117 vòng (51,03755%)** lệch tối đa 2 s.
+MAE tăng 0,27693 s so với validation. Vì vậy, khi dự đoán mùa mới, MAE validation
+có thể đánh giá thấp sai số trung bình. Danh tra `row_id` để lấy thời gian thực tế
+và dự đoán theo giây. Khang dùng các số toàn tập dưới đây cùng phần hệ số và sai số
+theo chặng trong mục bàn giao của từng người.
+[Dự đoán từng vòng](../../reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_predictions.csv) ·
+[Thống kê toàn tập và SHA-256 của CSV](../../reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_summary.json)
+
+Từ một bản clone đủ lịch sử Git, chạy các lệnh sau ở gốc repo. Lệnh khôi phục tự
+chuẩn bị dữ liệu F1-05 nếu thiếu, chạy trainer ở phiên bản đã chốt và đặt mỗi file
+khớp SHA-256 vào `artifacts/<model>/<run_id>/pipeline.joblib`. M4 dùng đúng `alpha=10`.
+Môi trường kiểm chứng là Windows, Python 3.11.9 và các phiên bản trong `uv.lock`.
+
+```sh
+uv sync --locked --python 3.11.9
+uv run --locked python -m scripts.restore_pipelines
+uv run --locked python -m scripts.final_evaluation
+```
+
+Lệnh cuối đối chiếu hash, nạp bốn
+pipeline để dự đoán vòng mẫu `2024_Bahrain_Grand_Prix_R_VER_2` và kiểm tra số liệu
+2025 trực tiếp từ CSV đã bàn giao. Dự đoán mẫu lần lượt là 100,358603 s (M1),
+100,574969 s (M2), 99,184878 s (M3) và 99,183262 s (M4). Lệnh kiểm tra dùng giá trị
+đầy đủ trong metadata với sai lệch cho phép dưới 1e-9 s.
+
 ## 1. Mỗi người kiểm chứng một câu hỏi
 
 | Người, mô hình | Thiết kế đã chốt | Câu hỏi khi đọc kết quả validation 2024 |
@@ -137,23 +172,20 @@ cho cả lượt chạy, kể cả khi một nhóm có sai số validation lớn
    trong `reports/models/` dẫn về `run_id`. Metadata ghi đủ các trường của
    `evaluation.provenance_metadata`, gồm cả hash dữ liệu/split/config, Git commit và
    trạng thái working tree. [Danh sách trường bắt buộc](../../configs/experiment.json)
-5. **Cho app và báo cáo.** Khánh, Nguyên, Khang và Danh mỗi người bàn giao cho Danh
-   pipeline đã fit của mình, `run_id`, lệnh tái tạo, tên, kiểu và đơn vị của các cột đầu vào.
+5. **Cho app và báo cáo.** Mỗi người công bố `run_id`, SHA-256, lệnh tái tạo,
+   tên, kiểu và đơn vị của các cột đầu vào. Danh khôi phục các pipeline từ repo ở F1-07.
    Nhóm chọn cùng một `row_id` trên validation làm vòng mẫu. Mỗi người nạp lại pipeline,
    dự đoán vòng đó và ghi kết quả theo giây để Danh đối chiếu với app.
    Khánh gửi bảng MAE validation 2024 của bốn run bàn giao và đánh dấu run thắng.
    Khang nhận bảng so sánh validation, kết quả test của model đã khóa, bảng hệ số
    và nhận xét sai số của từng người. [F1-07 · App](F1-07-demo-app.md) · [F1-08 · Báo cáo](F1-08-report-outline.md)
-6. **Dọn phiên bản thử trước khi kết thúc.** Sau khi Danh nạp đúng bốn run và đối
-   chiếu dự đoán vòng mẫu, mỗi người xóa các binary của phiên bản cũ, bản sao và đầu
-   ra tạm do mình tạo trong F1-06. Giữ config, metadata và bảng điểm của các lần thử
-   để truy lại quyết định, cùng các đầu ra dùng trong báo cáo. Đối chiếu lần cuối:
-   gói bàn giao có đúng bốn file model, mỗi mã M1–M4 đúng một file, và `run_id`
-   của mỗi file khớp bảng điểm cùng hướng dẫn nạp cho F1-07.
+6. **Dọn phiên bản thử.** Mỗi người dọn binary cũ và đầu ra tạm của mình sau khi
+   kiểm tra bản chốt. Giữ config, metadata, bảng điểm và các đầu ra dùng trong báo cáo.
 
-**Hoàn tất F1-06 khi** một thành viên khác chạy lại được kết quả từ config đã lưu, cả bốn
-model có đối chiếu trên cùng vòng validation, Danh tái tạo được bốn dự đoán trên vòng mẫu
-và nhận đủ kết quả final test của run thắng ở mục 5. Chốt thiết kế và kết luận trong 2–3 gạch ở Issue #5. PR từng phần ghi `Refs #5`,
+**Khánh đóng F1-06 khi** đã kiểm chứng từ bản clone sạch rằng lệnh khôi phục sinh đủ
+bốn pipeline khớp SHA-256 và bốn dự đoán trên cùng vòng mẫu, bảng so sánh validation
+truy được về bốn run và CSV final test tái tạo đủ thống kê của run thắng. Danh kiểm tra
+trên máy làm app ở bước đầu F1-07. Chốt kết luận ở Issue #5. PR từng phần ghi `Refs #5`,
 PR tổng hợp hoàn tất task ghi `Closes #5`.
 
 ## 6. Chạy M1 và chấm CSV của từng thành viên
@@ -280,8 +312,8 @@ Truyền một `DataFrame` với các cột gốc sau. Dùng `None` hoặc `NaN`
 người dùng nhập để tạo `TyreLife`. Ô trống truyền giá trị khuyết. Pipeline tự
 chuyển sang `TyreLife_start` trước khi điền thiếu.
 
-Đặt file `pipeline.joblib` từ gói bàn giao local vào đường dẫn `artifact_path` bên
-dưới. Chạy đoạn sau từ gốc repo để xác minh SHA-256 trước khi nạp bằng `joblib` và
+Lệnh khôi phục đầu trang đặt `pipeline.joblib` vào `artifact_path`.
+Chạy đoạn sau từ gốc repo để xác minh SHA-256 trước khi nạp bằng `joblib` và
 đối chiếu vòng mẫu `2024_Bahrain_Grand_Prix_R_VER_2` (**100,57496862931467 s**).
 
 ```python
