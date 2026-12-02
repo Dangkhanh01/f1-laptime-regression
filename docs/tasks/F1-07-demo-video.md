@@ -5,6 +5,21 @@
 App Streamlit dùng một form và một nút **Dự đoán** để chạy trực tiếp M1–M4 trên cùng
 một vòng đua. Nhận bốn pipeline, kết quả vòng mẫu và bảng MAE validation từ [F1-06](F1-06-models-evaluation.md).
 
+## Chuẩn bị bốn pipeline trước khi làm app
+
+1. **Lấy đúng bốn run bàn giao.** Nguyên tra `run_id` đã chốt của M1–M4 trong
+   [F1-06](F1-06-models-evaluation.md) và đặt mỗi `pipeline.joblib` vào đường dẫn
+   `artifact_path` trong metadata của run đó. Nếu thiếu file, làm theo hướng dẫn
+   khôi phục của từng model hoặc xin binary gốc từ người bàn giao.
+2. **Kiểm tra đúng artifact.** So SHA-256 của từng file với `artifact_sha256` trong
+   metadata. Lệnh train có thể sinh `run_id` mới. Chỉ đặt binary tái tạo vào đường
+   dẫn của run đã chốt khi hash khớp.
+3. **Xác nhận vòng mẫu.** Trên máy demo, nạp lại cả bốn pipeline và gọi `predict`
+   với `validation_example.input` của từng model cho vòng chung
+   `2024_Bahrain_Grand_Prix_R_VER_2`. Đối chiếu từng dự đoán trước khi làm tròn với
+   `validation_example.y_pred_s`. Khi cả bốn khớp, ghi nhận `run_id` và dự đoán
+   mẫu để dùng khi kiểm thử app.
+
 ## Làm ở file nào
 
 | File/vị trí | Trách nhiệm dự kiến khi bắt đầu |
