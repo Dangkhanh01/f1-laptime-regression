@@ -8,9 +8,10 @@ import pytest
 
 from f1_lap_time.m2 import build_m2
 from f1_lap_time.m3 import build_m3
-from scripts.compare_m3 import paired_summary
+from scripts.compare_m3 import M2_RELEASE, paired_summary
 
-CONFIGS = Path(__file__).resolve().parents[1] / "configs/models"
+ROOT = Path(__file__).resolve().parents[1]
+CONFIGS = ROOT / "configs/models"
 
 
 @pytest.fixture
@@ -86,3 +87,15 @@ def test_identity_union_counts_overlap_once_and_uses_same_laps(train):
     assert summary.at["unseen_driver_or_team", "m2_mae_s"] == 5
     assert summary.at["unseen_driver_or_team", "m3_mean_error_s"] == pytest.approx(-4 / 3)
     assert summary.at["unseen_driver_or_team", "delta_mae_s"] == -3
+
+
+def test_handoff_comparison_uses_predictions_from_locked_m2_run():
+    locked_m2 = "m2-20261201T215820Z-f55a18c1"
+    reports = ROOT / "reports/models"
+    m2 = json.loads((reports / "M2" / locked_m2 / "metadata.json").read_text(encoding="utf-8"))
+    comparison = pd.read_csv(reports / "M3/m3-20261201T051944Z-e3b0c430/comparison_with_m2.csv")
+
+    assert M2_RELEASE == m2["run_id"] == locked_m2
+    assert comparison["m2_run_id"].unique().tolist() == [locked_m2]
+    assert comparison["m2_replay_predictions_sha256"].eq(m2["predictions_sha256"]).all()
+    assert comparison["m2_matches_published_hash"].eq(True).all()

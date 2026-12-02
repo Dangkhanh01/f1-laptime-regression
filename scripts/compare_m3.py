@@ -14,7 +14,7 @@ from f1_lap_time.evaluation import ROOT, load_evaluation_data, read_predictions,
 from f1_lap_time.m2 import build_m2
 from f1_lap_time.protocol import sha256_file
 
-M2_RELEASE = "m2-20261201T002932Z-2bb61fc8"
+M2_RELEASE = "m2-20261201T215820Z-f55a18c1"
 METRICS = ["n_laps", "mae_s", "rmse_s", "mse_s2", "r2"]
 
 
