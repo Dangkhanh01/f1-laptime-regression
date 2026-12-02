@@ -47,8 +47,9 @@ chốt trước khi làm EDA.
 | Xử lý dữ liệu | pandas, NumPy |
 | Mô hình và tiền xử lý | scikit-learn Pipeline |
 | Lưu mô hình | joblib |
-| Biểu đồ | Matplotlib, Seaborn |
-| Giao diện demo | Streamlit chạy local |
+| Biểu đồ EDA và báo cáo | Matplotlib, Seaborn |
+| Giao diện demo | Streamlit chạy local bằng Python |
+| Biểu đồ tương tác trong app | Altair, hiển thị qua Streamlit |
 | Chất lượng code | Ruff, pytest, GitHub Actions |
 
 ## Cài đặt và sử dụng môi trường

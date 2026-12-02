@@ -4,6 +4,19 @@
 “Mô hình nhóm đã chọn dự đoán một vòng năm 2025 lệch bao nhiêu giây?”, sau đó có thể
 chuyển sang mùa 2024 để so sánh bốn mô hình và khám phá mối liên hệ giữa tuổi lốp và thời gian vòng.
 
+## Công nghệ và dependencies
+
+| Thành phần | Công nghệ và cách dùng |
+|---|---|
+| Giao diện | Dùng **Streamlit** để viết giao diện bằng Python và chạy local. Lưu vòng đang chọn và trạng thái mở đáp án trong phiên của người dùng. |
+| Biểu đồ tương tác | Dùng **Altair** và hiển thị qua `st.altair_chart`. Khi trỏ vào một mức tuổi lốp, góc nhìn dự đoán hiện số vòng lốp đã chạy và thời gian dự đoán (s) của từng mô hình M1–M4. Ở góc nhìn dữ liệu thực tế, hiện tuổi lốp, thời gian vòng trung vị (s) và số vòng quan sát của nhóm. |
+| Dữ liệu và dự đoán | Dùng **pandas** để lọc vòng, ghép theo `row_id` và tính trung vị. Dùng **joblib** để nạp các pipeline **scikit-learn** đã fit. Vòng thật năm 2025 dùng kết quả final test đã lưu. |
+
+Môi trường dùng **Python 3.11** và **uv**. Hiện Altair được cài qua Streamlit.
+Khi triển khai app có `import altair`, Danh chạy `uv add altair` để khai báo thư viện
+trực tiếp trong `pyproject.toml`, cập nhật `uv.lock`, rồi xuất lại `requirements.txt`
+theo [hướng dẫn quản lý thư viện](../../README.md#quản-lý-thư-viện-dependencies).
+
 ## Màn hình mở đầu · Một vòng thật năm 2025
 
 - Chọn sẵn một vòng thuộc tập final test đã lọc. Hiện chặng, tay đua, số thứ tự vòng,
@@ -71,7 +84,8 @@ thế nào khi giữ các đầu vào khác cố định.
 3. Trên máy demo, tra vòng thật ở cả hai mùa, mở đáp án rồi sửa đầu vào để kiểm tra
    trạng thái giả định. Đối chiếu số trên màn hình 2025 với bảng của run thắng, kể cả
    cách tính vòng lệch đúng 2 giây. Với một chặng và loại lốp năm 2024, đối chiếu
-   trung vị và số vòng với dữ liệu đã lọc, rồi kiểm tra đường M1 nằm ngang ở chế độ dự đoán.
+   trung vị và số vòng hiện khi trỏ vào một điểm với dữ liệu đã lọc. Ở chế độ dự đoán,
+   kiểm tra đường M1 nằm ngang và đọc được giá trị của cả bốn mô hình tại cùng một tuổi lốp.
 4. **Xong khi** Danh chạy được app theo README và hoàn tất các đối chiếu trên.
    Bàn giao app, hướng dẫn chạy và mã vòng dùng để quay cho Nguyên làm
    [F1-09 · Video](F1-09-demo-video.md), gửi ảnh giao diện trong `reports/demo/`
