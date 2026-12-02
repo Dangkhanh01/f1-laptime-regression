@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from shutil import copyfile
 
 import joblib
 import numpy as np
@@ -12,6 +13,7 @@ from f1_lap_time.m4 import (
     select_best_alpha_run,
     summarize_unseen_categories,
 )
+from scripts import train_m4
 
 
 @pytest.fixture
@@ -97,6 +99,11 @@ def test_invalid_tyrelife_rejected_on_fit_and_predict(m4_config, sample_train, b
     with pytest.raises(ValueError, match="TyreLife"):
         good_pipe.predict(bad_val)
 
+    empty_train = sample_train.assign(TyreLife=np.nan)
+    empty_pipe = build_m4(m4_config, alpha=1.0).fit(empty_train, y)
+    with pytest.raises(ValueError, match="TyreLife"):
+        empty_pipe.predict(bad_val)
+
 
 def test_train_only_statistics_unseen_categories_and_joblib_reload(
     m4_config, sample_train, tmp_path
@@ -127,7 +134,7 @@ def test_train_only_statistics_unseen_categories_and_joblib_reload(
     assert num_pipe.named_steps["standardscaler"].mean_[0] == pytest.approx(5.0)
 
     # Check unseen categories produce all-zero blocks in OneHotEncoder(drop=None)
-    transformed = pre.transform(validation)
+    transformed = pipeline[:-1].transform(validation)
     names = list(pre.get_feature_names_out())
     cat_indices = [i for i, n in enumerate(names) if n.startswith("categorical__")]
     assert np.all(transformed[0, cat_indices] == 0.0)
@@ -172,6 +179,49 @@ def test_all_missing_column_on_train_is_dropped_even_when_present_in_val(
     assert all(empty_column not in name for name in out_names)
     if empty_column == "TyreLife":
         assert all("TyreLife_start" not in name for name in out_names)
+
+
+@pytest.mark.parametrize("drop_numeric", [False, True])
+def test_train_exports_reports_when_feature_branches_are_empty(
+    m4_config, sample_train, tmp_path, monkeypatch, drop_numeric
+):
+    source_root = Path(__file__).resolve().parents[1]
+    for name in (*train_m4.CODE_PATHS, "uv.lock"):
+        destination = tmp_path / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(source_root / name, destination)
+
+    m4_config["validation_sample_row_id"] = "v0"
+    config_path = tmp_path / train_m4.MODEL_CONFIG
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(json.dumps(m4_config), encoding="utf-8")
+    train = sample_train.assign(
+        TyreLife=np.nan,
+        row_id=[f"t{i}" for i in range(5)],
+        split="train",
+        LapTimeSec=[95, 96, 75, 76, 88],
+    )
+    if drop_numeric:
+        train[m4_config["numeric_features"]] = np.nan
+    val = sample_train.iloc[:2].assign(row_id=["v0", "v1"], split="validation", LapTimeSec=[95, 96])
+    release = {
+        "source_sha256": "raw",
+        "config_sha256": "config",
+        "hashes": {"base_csv_sha256": "base", "splits_csv_sha256": "splits"},
+    }
+    monkeypatch.setattr(
+        train_m4,
+        "load_evaluation_data",
+        lambda root: ({"train": train, "validation": val}, release),
+    )
+    report = train_m4.train_m4(tmp_path, single_alpha=10)
+    scales = pd.read_csv(report / "scaler_statistics.csv")
+    assert scales["feature"].tolist() == ([] if drop_numeric else m4_config["numeric_features"])
+    assert (
+        "tyre_life__TyreLife_start"
+        not in pd.read_csv(report / "coefficients.csv")["feature"].tolist()
+    )
+    assert pd.read_csv(report / "scores.csv")["n_laps"].tolist() == [5, 2]
 
 
 def test_select_best_alpha_run_tie_breakers():

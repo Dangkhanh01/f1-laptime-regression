@@ -7,12 +7,13 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from f1_lap_time.m2 import DeriveTyreLifeStart, NumericFloatTransformer, observed_columns
 
 EXPECTED_M4_FEATURES: tuple[str, ...] = (
     "EventName",
@@ -24,123 +25,6 @@ EXPECTED_M4_FEATURES: tuple[str, ...] = (
     "Driver",
     "Team",
 )
-
-
-def observed_columns(frame: pd.DataFrame, names: tuple[str, ...] | list[str]) -> list[str]:
-    """Return columns with at least one non-null observation during fit."""
-    return [name for name in names if frame[name].notna().any()]
-
-
-def _to_1d_series(X: pd.DataFrame | pd.Series | np.ndarray, name: str) -> pd.Series:
-    if isinstance(X, pd.DataFrame):
-        if X.shape[1] != 1:
-            raise ValueError(f"Expected 1 column for {name}, got {X.shape[1]}")
-        return X.iloc[:, 0]
-    if isinstance(X, pd.Series):
-        return X
-    arr = np.asarray(X)
-    if arr.ndim == 2:
-        if arr.shape[1] != 1:
-            raise ValueError(f"Expected 1 column for {name}, got {arr.shape[1]}")
-        arr = arr[:, 0]
-    elif arr.ndim != 1:
-        raise ValueError(f"Expected 1D or 2D single-column input for {name}, got shape {arr.shape}")
-    return pd.Series(arr)
-
-
-def _validate_and_convert_tyrelife(series: pd.Series) -> np.ndarray:
-    """Validate observed TyreLife values are finite numbers >= 1.0 and subtract 1.0."""
-    if pd.api.types.is_bool_dtype(series):
-        raise ValueError("TyreLife must be numeric, got boolean dtype")
-
-    result = np.full(len(series), np.nan, dtype=np.float64)
-    non_null_mask = ~pd.isna(series).to_numpy(dtype=bool)
-    if not non_null_mask.any():
-        return result.reshape(-1, 1)
-
-    observed = series.iloc[non_null_mask]
-    if pd.api.types.is_bool_dtype(observed):
-        raise ValueError("TyreLife must be numeric, got boolean values")
-
-    values = np.empty(len(observed), dtype=np.float64)
-    for idx, val in enumerate(observed.tolist()):
-        if isinstance(val, (bool, np.bool_)):
-            raise ValueError(f"TyreLife must be numeric, got boolean value {val!r}")
-        if not isinstance(val, (int, float, np.number)):
-            raise ValueError(f"TyreLife must be numeric, got non-numeric value {val!r}")
-        fval = float(val)
-        if not np.isfinite(fval):
-            raise ValueError(f"TyreLife contains non-finite value {val!r}")
-        if fval < 1.0:
-            raise ValueError(
-                f"TyreLife contains value {fval} < 1.0; protocol requires TyreLife >= 1.0"
-            )
-        values[idx] = fval - 1.0
-
-    result[non_null_mask] = values
-    return result.reshape(-1, 1)
-
-
-class TyreLifeToStartTransformer(BaseEstimator, TransformerMixin):
-    """Validate observed TyreLife >= 1.0 and transform to TyreLife_start = TyreLife - 1.0."""
-
-    def fit(self, X: Any, y: Any = None) -> TyreLifeToStartTransformer:
-        series = _to_1d_series(X, "TyreLife")
-        _validate_and_convert_tyrelife(series)
-        self.n_features_in_ = 1
-        if isinstance(X, pd.DataFrame):
-            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
-        return self
-
-    def transform(self, X: Any) -> np.ndarray:
-        series = _to_1d_series(X, "TyreLife")
-        return _validate_and_convert_tyrelife(series)
-
-    def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
-        return np.asarray(["TyreLife_start"], dtype=object)
-
-
-class NumericFloatTransformer(BaseEstimator, TransformerMixin):
-    """Convert numeric and boolean columns to float64 while preserving missing values as NaN."""
-
-    def fit(self, X: Any, y: Any = None) -> NumericFloatTransformer:
-        frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
-        self._convert_to_float(frame)
-        self.n_features_in_ = frame.shape[1]
-        if isinstance(X, pd.DataFrame):
-            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
-        return self
-
-    def transform(self, X: Any) -> np.ndarray:
-        frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
-        return self._convert_to_float(frame)
-
-    def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
-        if input_features is not None:
-            return np.asarray(input_features, dtype=object)
-        if hasattr(self, "feature_names_in_"):
-            return self.feature_names_in_
-        return np.asarray([f"x{i}" for i in range(self.n_features_in_)], dtype=object)
-
-    @staticmethod
-    def _convert_to_float(frame: pd.DataFrame) -> np.ndarray:
-        out = np.full(frame.shape, np.nan, dtype=np.float64)
-        for col_idx in range(frame.shape[1]):
-            col = frame.iloc[:, col_idx]
-            non_null_mask = ~pd.isna(col).to_numpy(dtype=bool)
-            if not non_null_mask.any():
-                continue
-            observed = col.iloc[non_null_mask]
-            try:
-                converted = observed.astype(np.float64).to_numpy(dtype=np.float64)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    f"Numeric/boolean column '{col.name}' contains non-numeric values"
-                ) from exc
-            if not np.isfinite(converted).all():
-                raise ValueError(f"Numeric/boolean column '{col.name}' contains infinite values")
-            out[non_null_mask, col_idx] = converted
-        return out
 
 
 def build_m4(config: dict[str, Any], *, alpha: float) -> Pipeline:
@@ -176,11 +60,12 @@ def build_m4(config: dict[str, Any], *, alpha: float) -> Pipeline:
     tyre_life_feature = str(config["tyre_life_feature"])
     categorical_features = list(config["categorical_features"])
 
-    configured_union = numeric_features + [tyre_life_feature] + categorical_features
-    if set(configured_union) != set(EXPECTED_M4_FEATURES) or len(configured_union) != len(
-        EXPECTED_M4_FEATURES
+    if (
+        numeric_features != ["LapNumber", "Stint", "FreshTyre"]
+        or tyre_life_feature != "TyreLife"
+        or categorical_features != ["EventName", "Compound", "Driver", "Team"]
     ):
-        raise ValueError("Feature groups in M4 config do not partition the 8 M4 features cleanly")
+        raise ValueError("Invalid M4 numeric, tyre life or categorical feature groups")
 
     numeric_pipe = make_pipeline(
         NumericFloatTransformer(),
@@ -188,7 +73,6 @@ def build_m4(config: dict[str, Any], *, alpha: float) -> Pipeline:
         StandardScaler(),
     )
     tyre_life_pipe = make_pipeline(
-        TyreLifeToStartTransformer(),
         SimpleImputer(**config["numeric_imputer"]),
         StandardScaler(),
     )
@@ -200,7 +84,7 @@ def build_m4(config: dict[str, Any], *, alpha: float) -> Pipeline:
     preprocess = ColumnTransformer(
         [
             ("numeric", numeric_pipe, partial(observed_columns, names=numeric_features)),
-            ("tyre_life", tyre_life_pipe, partial(observed_columns, names=[tyre_life_feature])),
+            ("tyre_life", tyre_life_pipe, partial(observed_columns, names=["TyreLife_start"])),
             (
                 "categorical",
                 categorical_pipe,
@@ -210,6 +94,7 @@ def build_m4(config: dict[str, Any], *, alpha: float) -> Pipeline:
     )
     return Pipeline(
         [
+            ("derive_tyre_life", DeriveTyreLifeStart()),
             ("preprocess", preprocess),
             ("ridge", Ridge(alpha=alpha_val, fit_intercept=True)),
         ]

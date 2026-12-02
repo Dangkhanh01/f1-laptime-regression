@@ -29,6 +29,17 @@ from scripts.prepare_data import get_git_info
 
 MODEL_CONFIG = "configs/models/m4.json"
 SWEEP_COMMAND = "uv run python -m scripts.train_m4"
+CODE_PATHS = (
+    "src/f1_lap_time/m4.py",
+    "src/f1_lap_time/m2.py",
+    "src/f1_lap_time/evaluation.py",
+    "scripts/train_m4.py",
+    "scripts/score_predictions.py",
+    "src/f1_lap_time/data_preparation.py",
+    "src/f1_lap_time/protocol.py",
+    "scripts/prepare_data.py",
+)
+SCALE_COLUMNS = ("feature", "train_median_imputed", "train_mean", "train_std")
 
 
 def _format_alpha_slug(alpha: float) -> str:
@@ -51,21 +62,15 @@ def _to_json_scalar(value: Any) -> Any:
 def _extract_feature_scales(pipeline: Any) -> list[dict[str, Any]]:
     preprocess = pipeline.named_steps["preprocess"]
     rows: list[dict[str, Any]] = []
-    for branch_name in ("numeric", "tyre_life"):
-        if branch_name not in preprocess.named_transformers_:
-            continue
-        branch = preprocess.named_transformers_[branch_name]
-        if branch == "drop" or not hasattr(branch, "named_steps"):
+    for name, branch, columns in preprocess.transformers_:
+        if name not in ("numeric", "tyre_life") or not columns:
             continue
         imputer = branch.named_steps["simpleimputer"]
         scaler = branch.named_steps["standardscaler"]
-        names = branch[:-1].get_feature_names_out()
-        if branch_name == "tyre_life":
-            names = ["TyreLife_start"]
-        for idx, name in enumerate(names):
+        for idx, feature in enumerate(columns):
             rows.append(
                 {
-                    "feature": str(name),
+                    "feature": feature,
                     "train_median_imputed": float(imputer.statistics_[idx]),
                     "train_mean": float(scaler.mean_[idx]),
                     "train_std": float(scaler.scale_[idx]),
@@ -157,15 +162,6 @@ def _run_single_alpha(
                 run_id=run_id,
             )
 
-        code_paths = [
-            "src/f1_lap_time/m4.py",
-            "src/f1_lap_time/evaluation.py",
-            "scripts/train_m4.py",
-            "scripts/score_predictions.py",
-            "src/f1_lap_time/data_preparation.py",
-            "src/f1_lap_time/protocol.py",
-            "scripts/prepare_data.py",
-        ]
         metadata = {
             "model": config["model"],
             "run_id": run_id,
@@ -182,9 +178,10 @@ def _run_single_alpha(
             "command": command,
             "git_commit_hash": commit,
             "git_dirty_flag": dirty,
-            "code_files_sha256": {p: sha256_file(root / p) for p in code_paths},
+            "code_files_sha256": {p: sha256_file(root / p) for p in CODE_PATHS},
             "uv_lock_sha256": sha256_file(root / "uv.lock"),
             "python_version": platform.python_version(),
+            "platform": platform.platform(),
             "library_versions": {
                 p: version(p) for p in ("scikit-learn", "pandas", "numpy", "scipy", "joblib")
             },
@@ -272,7 +269,7 @@ def _write_detailed_reports(
         reports / "coefficients.csv", index=False, lineterminator="\n"
     )
 
-    pd.DataFrame(feature_scales).assign(run_id=run_id).to_csv(
+    pd.DataFrame(feature_scales, columns=SCALE_COLUMNS).assign(run_id=run_id).to_csv(
         reports / "scaler_statistics.csv", index=False, lineterminator="\n"
     )
 
