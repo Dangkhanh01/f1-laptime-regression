@@ -196,7 +196,11 @@ Mọi thí nghiệm và báo cáo kết quả đều phải tính toán và côn
 | **Coefficient of Determination** | **R²** | **Không đơn vị** | Tỷ lệ phương sai của lap time được giải thích bởi mô hình. **Tuyệt đối không gọi R² là "phần trăm độ chính xác"**. |
 
 ### 7.2. Tiêu chí chọn mô hình tốt nhất (Model Selection Criterion)
-- **Tiêu chí chính** là MAE thấp nhất trên tập validation 2024, với quy tắc phá hòa bên dưới. App demo chạy trực tiếp cả bốn mô hình và đánh dấu mô hình thắng theo validation. Chỉ mô hình thắng đã khóa được đánh giá một lần trên final test 2025.
+- **Tiêu chí chính** là MAE thấp nhất trên validation 2024, với quy tắc phá hòa bên dưới.
+  App so sánh trực tiếp cả bốn mô hình trên 2024. Chỉ mô hình thắng đã khóa được đánh giá
+  một lần trên final test 2025. App tra cứu kết quả của lần chấm đó và hiển thị MAE,
+  số vòng cùng tỷ lệ vòng có sai số tuyệt đối ≤ 2 giây. Ngưỡng 2 giây được chốt trước
+  để diễn giải kết quả. Quyết định chọn mô hình vẫn dựa trên validation. [Đặc tả app](tasks/F1-07-demo-app.md)
 - **Quy tắc phá hoà (Tie-breaking Rule)**:
   - Nếu hai hoặc nhiều mô hình có giá trị Validation MAE chênh lệch rất nhỏ ($\le 0,005$ giây):
     1. Ưu tiên mô hình có **Validation RMSE thấp hơn**.

@@ -109,4 +109,4 @@ lap = pd.DataFrame([sample["input"]])
 assert abs(joblib.load(artifact).predict(lap)[0] - sample["y_pred_s"]) < 1e-9
 ```
 
-Nguyên còn chờ xác nhận nạp artifact và đối chiếu vòng mẫu trên máy demo.
+Danh dùng vòng mẫu này để nghiệm thu phần so sánh 2024 trong [F1-07 · App](../../../docs/tasks/F1-07-demo-app.md).

@@ -3,8 +3,8 @@
 **Khánh điều phối Issue #5.** Mỗi thành viên chịu trách nhiệm một mô hình dự đoán
 `LapTimeSec` (giây) trước khi vòng đua bắt đầu. Phạm vi là các vòng đua chính thức
 đã lọc theo F1-03. Cả nhóm dùng chung dữ liệu F1-05 và một hàm chấm điểm. Bàn giao cả bốn
-pipeline cho demo dự đoán trực tiếp. Model thắng theo validation được đánh dấu trên app
-và đánh giá một lần trên final test. [Giao thức F1-03](../experiment-protocol.md) · [Cấu hình thực nghiệm](../../configs/experiment.json)
+pipeline cho Danh để so sánh trực tiếp trên validation 2024 trong app. Khánh khóa mô hình
+thắng rồi đánh giá một lần trên final test 2025. [Giao thức F1-03](../experiment-protocol.md) · [Cấu hình thực nghiệm](../../configs/experiment.json)
 
 ## 1. Mỗi người kiểm chứng một câu hỏi
 
@@ -127,20 +127,24 @@ cho cả lượt chạy, kể cả khi một nhóm có sai số validation lớn
    và khóa `run_id`, config, pipeline đã fit trên train cùng siêu tham số.
 3. **Chỉ đánh giá final test một lần.** Nạp `split="final_test"` (21.782 vòng mùa 2025)
    và gọi `predict` từ artifact đã khóa. Báo cáo đủ bốn metric và số vòng cho run đó.
+   Lưu bảng dự đoán của lần chấm này cùng `run_id`, gồm `row_id`, `y_true`, `y_pred`
+   tính bằng giây, mỗi vòng final test đúng một dòng. Từ cùng bảng, đếm số vòng có
+   sai số tuyệt đối ≤ 2 giây trước khi làm tròn và tính tỷ lệ trên toàn tập. Khánh
+   bàn giao bảng cùng các số tổng hợp cho Danh để app tra cứu mà không cần chấm lại.
    Nếu sai số cao hơn validation, ghi nhận mức chênh và giới hạn khi dự đoán mùa mới.
 4. **Lưu vết các lần thử.** Trong khi huấn luyện, lưu pipeline `.joblib` và đầu ra chi tiết ở `artifacts/` local.
    Đưa config, lệnh tái tạo và các bảng/ảnh dùng trong báo cáo vào Git. Mỗi bảng/ảnh
    trong `reports/models/` dẫn về `run_id`. Metadata ghi đủ các trường của
    `evaluation.provenance_metadata`, gồm cả hash dữ liệu/split/config, Git commit và
    trạng thái working tree. [Danh sách trường bắt buộc](../../configs/experiment.json)
-5. **Cho demo và báo cáo.** Khánh, Nguyên, Khang và Danh mỗi người bàn giao cho Nguyên
+5. **Cho app và báo cáo.** Khánh, Nguyên, Khang và Danh mỗi người bàn giao cho Danh
    pipeline đã fit của mình, `run_id`, lệnh tái tạo, tên, kiểu và đơn vị của các cột đầu vào.
    Nhóm chọn cùng một `row_id` trên validation làm vòng mẫu. Mỗi người nạp lại pipeline,
-   dự đoán vòng đó và ghi kết quả theo giây để Nguyên đối chiếu với app.
+   dự đoán vòng đó và ghi kết quả theo giây để Danh đối chiếu với app.
    Khánh gửi bảng MAE validation 2024 của bốn run bàn giao và đánh dấu run thắng.
    Khang nhận bảng so sánh validation, kết quả test của model đã khóa, bảng hệ số
-   và nhận xét sai số của từng người. [F1-07 · Demo](F1-07-demo-video.md) · [F1-08 · Báo cáo](F1-08-report-outline.md)
-6. **Dọn phiên bản thử trước khi kết thúc.** Sau khi Nguyên nạp đúng bốn run và đối
+   và nhận xét sai số của từng người. [F1-07 · App](F1-07-demo-app.md) · [F1-08 · Báo cáo](F1-08-report-outline.md)
+6. **Dọn phiên bản thử trước khi kết thúc.** Sau khi Danh nạp đúng bốn run và đối
    chiếu dự đoán vòng mẫu, mỗi người xóa các binary của phiên bản cũ, bản sao và đầu
    ra tạm do mình tạo trong F1-06. Giữ config, metadata và bảng điểm của các lần thử
    để truy lại quyết định, cùng các đầu ra dùng trong báo cáo. Đối chiếu lần cuối:
@@ -148,8 +152,8 @@ cho cả lượt chạy, kể cả khi một nhóm có sai số validation lớn
    của mỗi file khớp bảng điểm cùng hướng dẫn nạp cho F1-07.
 
 **Hoàn tất F1-06 khi** một thành viên khác chạy lại được kết quả từ config đã lưu, cả bốn
-model có đối chiếu trên cùng vòng validation và Nguyên nạp được cả bốn pipeline để tái tạo
-bốn dự đoán trên vòng mẫu. Chốt thiết kế và kết luận trong 2–3 gạch ở Issue #5. PR từng phần ghi `Refs #5`,
+model có đối chiếu trên cùng vòng validation, Danh tái tạo được bốn dự đoán trên vòng mẫu
+và nhận đủ kết quả final test của run thắng ở mục 5. Chốt thiết kế và kết luận trong 2–3 gạch ở Issue #5. PR từng phần ghi `Refs #5`,
 PR tổng hợp hoàn tất task ghi `Closes #5`.
 
 ## 6. Chạy M1 và chấm CSV của từng thành viên
@@ -400,4 +404,4 @@ assert abs(model.predict(pd.DataFrame([sample["input"]]))[0] - sample["y_pred_s"
 
 [Bàn giao M4](../../reports/models/M4/README.md) ghi run Ridge đã chốt, kết quả
 sweep, bảng đối chiếu M3 trên cùng vòng, hệ số và hướng dẫn khôi phục artifact
-để Nguyên kiểm tra vòng mẫu F1-07.
+để Danh kiểm tra vòng mẫu F1-07.

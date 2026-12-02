@@ -24,12 +24,17 @@
    mô hình, đánh giá/so sánh, app, kết luận/giới hạn và references.
 2. Mỗi người viết phần mình đã làm, dẫn tới dữ liệu/run/bảng/ảnh thật. Khang tổng hợp
    bố cục và phần thiếu; không thay người khác giải thích kết quả họ thực hiện.
+   Danh cung cấp ảnh và mô tả [app F1-07](F1-07-demo-app.md), gồm cách tra vòng thật,
+   nhập vòng giả định, nạp các pipeline và đọc hai góc nhìn về tuổi lốp. Ở phần đánh
+   giá, ghi rõ M1–M4 được so sánh trên validation 2024. Với mô hình thắng, trích MAE,
+   số vòng và tỷ lệ lệch tối đa 2 giây từ kết quả final test 2025 đã bàn giao.
 3. Sửa nội dung qua trao đổi trực tiếp; không cần bảng người duyệt từng mục, lịch báo cáo
    hoặc comment Issue xác nhận mỗi bước. Chưa có kết quả thì để trống phần đó.
 4. Khi hoàn thiện, xuất PDF và kiểm tra gói nộp theo Lab: dataset/link, source/link,
    environment/requirements, video demo, report và references. Link dữ liệu ngoài cần đáp ứng
    yêu cầu duy trì truy cập; code/report nộp theo quy định Lab.
 5. Mở thử gói, chạy lại hướng dẫn và kiểm tra link; thống nhất đại diện nộp trước **11/12/2026**.
+   Khang nhận file [video F1-09](F1-09-demo-video.md) từ Nguyên, đưa vào ZIP và mở thử từ gói nộp.
 
 ## Quy tắc viết và giải thích số liệu
 

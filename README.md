@@ -6,7 +6,9 @@ các mô hình và diễn giải kết quả trên dữ liệu nhiều mùa gi�
 
 **Trạng thái:** đã có cấu trúc, môi trường, kiểm kê dữ liệu F1-02, giao thức thực nghiệm F1-03,
 [notebook EDA F1-04 trên tập train](docs/eda-findings.ipynb) và pipeline chuẩn bị dữ liệu chung F1-05.
-Mô hình và ứng dụng demo sẽ được triển khai trong các giai đoạn tiếp theo.
+Bốn mô hình đã có [kết quả validation 2024](docs/tasks/F1-06-models-evaluation.md).
+Nhóm đã chốt đặc tả [app Streamlit do Danh phụ trách](docs/tasks/F1-07-demo-app.md)
+và [video do Nguyên phụ trách](docs/tasks/F1-09-demo-video.md).
 
 ## Mục tiêu
 
@@ -14,7 +16,8 @@ Mô hình và ứng dụng demo sẽ được triển khai trong các giai đo�
 - Khảo sát chất lượng dữ liệu, phân tích khám phá và xây dựng quy trình tiền xử lý có thể tái tạo.
 - Xây dựng, giải thích và so sánh ít nhất **4 mô hình Linear Regression**.
 - Đánh giá bằng **MAE, MSE, R²**, bổ sung RMSE khi phù hợp; kiểm soát data leakage.
-- Phát triển demo **Streamlit** cho phép nhập đặc trưng, dự đoán và xem biểu đồ diễn giải.
+- Phát triển demo **Streamlit** để tra vòng thật năm 2025 và xem mô hình đã chọn lệch
+  bao nhiêu giây, so sánh bốn mô hình trên 2024 và khám phá quan hệ giữa tuổi lốp và thời gian vòng.
 
 ## Dữ liệu
 
@@ -148,7 +151,7 @@ vào `tmp/f1-05-checks.json`. Khi chốt phiên bản dữ liệu mới, chạy
 thời điểm và phiên bản code của từng lượt chạy nên hash của metadata có thể khác giữa các máy.
 
 **Nói miệng để tranh luận — Issue chỉ để chốt hạ và lưu vết.** Nhóm dùng đúng một Issue
-cho mỗi mã task lớn F1-01 đến F1-08. F1-05 chuẩn bị dữ liệu/split dùng chung; F1-06 xây
+cho mỗi mã task lớn F1-01 đến F1-09. F1-05 chuẩn bị dữ liệu/split dùng chung; F1-06 xây
 bốn model từ đầu vào đó, các biến đổi có học nằm trong Pipeline và chỉ fit trên train.
 Trao đổi và góp ý trực tiếp/qua call; sau quyết định
 quan trọng, người phụ trách ghi 2–3 gạch đầu dòng trong Issue tương ứng.
