@@ -1,0 +1,95 @@
+{
+  "model": "M4",
+  "selected_run_id": "m4-a10-20261202T043843Z-6db65b4f",
+  "selected_alpha": 10.0,
+  "reproduce_sweep_command": "uv run python -m scripts.train_m4",
+  "reproduce_selected_command": "uv run python -m scripts.train_m4 --alpha 10",
+  "tie_breaking_threshold_seconds": 0.005,
+  "selection_reason": "alpha=10.0 achieves the lowest unrounded validation MAE (2.248778 s), beating the next-best alpha by 0.014466 s (> 0.005 s tie threshold).",
+  "selected_report_dir": "reports/models/M4/m4-a10-20261202T043843Z-6db65b4f",
+  "selected_artifact_path": "artifacts/M4/m4-a10-20261202T043843Z-6db65b4f/pipeline.joblib",
+  "alpha_grid": [
+    0.001,
+    0.01,
+    0.1,
+    1.0,
+    10.0,
+    100.0,
+    1000.0,
+    10000.0
+  ],
+  "candidates": [
+    {
+      "alpha": 0.001,
+      "run_id": "m4-a0p001-20261202T043838Z-5c33bdb3",
+      "val_mae_s": 2.2795802757819983,
+      "val_rmse_s": 3.3415774610628888,
+      "val_mse_s2": 11.166139928283503,
+      "val_r2": 0.891088423215153,
+      "selected": false
+    },
+    {
+      "alpha": 0.01,
+      "run_id": "m4-a0p01-20261202T043839Z-4e92f89a",
+      "val_mae_s": 2.279533017082407,
+      "val_rmse_s": 3.341525176643818,
+      "val_mse_s2": 11.1657905061445,
+      "val_r2": 0.8910918313863175,
+      "selected": false
+    },
+    {
+      "alpha": 0.1,
+      "run_id": "m4-a0p1-20261202T043841Z-a6358dd8",
+      "val_mae_s": 2.279063943651407,
+      "val_rmse_s": 3.3410070647814916,
+      "val_mse_s2": 11.162328206919838,
+      "val_r2": 0.891125601737601,
+      "selected": false
+    },
+    {
+      "alpha": 1.0,
+      "run_id": "m4-a1-20261202T043842Z-2349ab29",
+      "val_mae_s": 2.2746998951068305,
+      "val_rmse_s": 3.336254067845783,
+      "val_mse_s2": 11.130591205217534,
+      "val_r2": 0.8914351560616577,
+      "selected": false
+    },
+    {
+      "alpha": 10.0,
+      "run_id": "m4-a10-20261202T043843Z-6db65b4f",
+      "val_mae_s": 2.2487782557201843,
+      "val_rmse_s": 3.309776956561347,
+      "val_mse_s2": 10.954623502184493,
+      "val_r2": 0.8931514985151489,
+      "selected": true
+    },
+    {
+      "alpha": 100.0,
+      "run_id": "m4-a100-20261202T043844Z-30ca8ec2",
+      "val_mae_s": 2.2632441018273224,
+      "val_rmse_s": 3.267265691288056,
+      "val_mse_s2": 10.675025097468021,
+      "val_r2": 0.8958786274352393,
+      "selected": false
+    },
+    {
+      "alpha": 1000.0,
+      "run_id": "m4-a1000-20261202T043845Z-9211da47",
+      "val_mae_s": 3.851043345421457,
+      "val_rmse_s": 4.674149260860811,
+      "val_mse_s2": 21.847671312805666,
+      "val_r2": 0.7869035900465818,
+      "selected": false
+    },
+    {
+      "alpha": 10000.0,
+      "run_id": "m4-a10000-20261202T043846Z-ba0f464c",
+      "val_mae_s": 7.272206987739373,
+      "val_rmse_s": 8.523338633447821,
+      "val_mse_s2": 72.64730146042416,
+      "val_r2": 0.29141742786352565,
+      "selected": false
+    }
+  ]
+}

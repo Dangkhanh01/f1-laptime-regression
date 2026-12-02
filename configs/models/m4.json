@@ -1,0 +1,57 @@
+{
+  "model": "M4",
+  "features": [
+    "EventName",
+    "LapNumber",
+    "Compound",
+    "FreshTyre",
+    "Stint",
+    "TyreLife",
+    "Driver",
+    "Team"
+  ],
+  "numeric_features": [
+    "LapNumber",
+    "Stint",
+    "FreshTyre"
+  ],
+  "tyre_life_feature": "TyreLife",
+  "categorical_features": [
+    "EventName",
+    "Compound",
+    "Driver",
+    "Team"
+  ],
+  "estimator": {
+    "fit_intercept": true,
+    "alpha_grid": [
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0
+    ]
+  },
+  "numeric_imputer": {
+    "strategy": "median"
+  },
+  "scaler": "StandardScaler",
+  "categorical_imputer": {
+    "strategy": "constant",
+    "fill_value": "UNKNOWN"
+  },
+  "encoder": {
+    "drop": null,
+    "handle_unknown": "ignore",
+    "sparse_output": false
+  },
+  "selection_rule": {
+    "primary_metric": "mae_s",
+    "tie_breaker_metric": "rmse_s",
+    "tie_breaking_threshold_seconds": 0.005
+  },
+  "validation_sample_row_id": "2024_Bahrain_Grand_Prix_R_VER_2"
+}

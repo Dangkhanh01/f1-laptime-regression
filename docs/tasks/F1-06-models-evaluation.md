@@ -395,3 +395,9 @@ model = joblib.load(artifact)
 sample = meta["validation_example"]
 assert abs(model.predict(pd.DataFrame([sample["input"]]))[0] - sample["y_pred_s"]) < 1e-9
 ```
+
+### Bàn giao M4 của Danh
+
+[Bàn giao M4](../../reports/models/M4/README.md) ghi run Ridge đã chốt, kết quả
+sweep, bảng đối chiếu M3 trên cùng vòng, hệ số và hướng dẫn khôi phục artifact
+để Nguyên kiểm tra vòng mẫu F1-07.
