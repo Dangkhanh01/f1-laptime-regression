@@ -6,6 +6,32 @@
 pipeline cho Danh để so sánh trực tiếp trên validation 2024 trong app. Khánh khóa mô hình
 thắng rồi đánh giá một lần trên final test 2025. [Giao thức F1-03](../experiment-protocol.md) · [Cấu hình thực nghiệm](../../configs/experiment.json)
 
+## Kết quả bàn giao cho Danh và Khang
+
+Trên cùng 23.426 vòng validation 2024, MAE lần lượt là 3,43487 s (M1), 2,41256 s (M2),
+2,26040 s (M3) và **2,24878 s (M4)**. M4 hơn M3 0,01162 s, vượt ngưỡng phá hòa
+0,005 s. Commit `0f0bd3b` khóa **M4 Ridge, alpha = 10** đã fit trên train, run
+`m4-a10-20261202T043843Z-6db65b4f`, trước lượt dự đoán final test duy nhất.
+[Bảng điểm train và validation, run ID và model thắng](../../reports/models/comparison.csv) ·
+[Config, hash, phiên bản và hệ số của run thắng](../../reports/models/M4/README.md)
+
+Trên **21.782 vòng final test 2025**, M4 đạt **MAE 2,52570 s**, RMSE 3,30162 s,
+MSE 10,90070 s² và R² 0,90343. Có **11.117 vòng (51,03755%)** lệch tối đa 2 s.
+MAE tăng 0,27693 s so với validation. Vì vậy, khi dự đoán mùa mới, MAE validation
+có thể đánh giá thấp sai số trung bình. Danh tra `row_id` để lấy thời gian thực tế
+và dự đoán theo giây. Khang dùng các số toàn tập dưới đây cùng phần hệ số và sai số
+theo chặng trong mục bàn giao của từng người.
+[Dự đoán từng vòng](../../reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_predictions.csv) ·
+[Thống kê toàn tập và SHA-256 của CSV](../../reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_summary.json)
+
+Trên máy nhận, giải nén gói bốn pipeline vào gốc repo để giữ đường dẫn
+`artifacts/<model>/<run_id>/pipeline.joblib`. Sau bước chuẩn bị dữ liệu ở mục 2, chạy
+`uv run --locked python -m scripts.final_evaluation`. Lệnh đối chiếu hash, nạp bốn
+pipeline để dự đoán vòng mẫu `2024_Bahrain_Grand_Prix_R_VER_2` và kiểm tra số liệu
+2025 trực tiếp từ CSV đã bàn giao. Dự đoán mẫu lần lượt là 100,358603 s (M1),
+100,574969 s (M2), 99,184878 s (M3) và 99,183262 s (M4). Lệnh kiểm tra dùng giá trị
+đầy đủ trong metadata với sai lệch cho phép dưới 1e-9 s.
+
 ## 1. Mỗi người kiểm chứng một câu hỏi
 
 | Người, mô hình | Thiết kế đã chốt | Câu hỏi khi đọc kết quả validation 2024 |

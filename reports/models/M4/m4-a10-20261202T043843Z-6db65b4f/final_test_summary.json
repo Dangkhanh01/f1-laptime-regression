@@ -1,0 +1,15 @@
+{
+  "run_id": "m4-a10-20261202T043843Z-6db65b4f",
+  "split": "final_test",
+  "n_laps": 21782,
+  "mae_s": 2.525703801851438,
+  "rmse_s": 3.301621334801011,
+  "mse_s2": 10.900703438413208,
+  "r2": 0.9034271864560215,
+  "within_2s_count": 11117,
+  "within_2s_percent": 51.03755394362317,
+  "model": "M4",
+  "artifact_sha256": "746d5722f765422ffa1326313156538819bccc12af148219a16950576a7b33be",
+  "predictions_sha256": "1d586996fa86194eebfa2a07041005b1ed9a4b172800ad05a4dc6786dbe433a2",
+  "metadata_file": "metadata.json"
+}
