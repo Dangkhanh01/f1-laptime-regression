@@ -104,7 +104,7 @@ def compare_m3(root: Path, run_id: str) -> Path:
                 (branch[-1].scale_, "scale"),
             ):
                 np.testing.assert_allclose(actual, stats.loc[labels, field], atol=1e-10, rtol=1e-10)
-    design = preprocess.transform(val[features])
+    design = baseline[:-1].transform(val[features])
     from_published = (
         design @ published.loc[preprocess.get_feature_names_out()].to_numpy()
         + published["intercept"]
