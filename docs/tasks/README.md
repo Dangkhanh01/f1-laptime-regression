@@ -6,7 +6,7 @@ Mỗi mã task lớn có đúng một Issue cho cả giai đoạn. Trao đổi, 
 nói trực tiếp/voice call. Không cần Issue con, story point, báo cáo tiến độ hay biểu đồ quản lý.
 Các trang dưới đây là hướng dẫn kỹ thuật để biết làm ở file nào, không phải thủ tục phải điền.
 
-## Tám task của đồ án
+## Chín task của đồ án
 
 | Issue | Task | Phụ trách | Khi bắt đầu |
 |---|---|---|---|
@@ -16,14 +16,15 @@ Các trang dưới đây là hướng dẫn kỹ thuật để biết làm ở f
 | [#4](https://github.com/Dangkhanh01/f1-laptime-regression/issues/4) | [F1-04 — EDA](F1-04-exploratory-analysis.md) | Khang | Sau inventory và ranh giới split |
 | [#8](https://github.com/Dangkhanh01/f1-laptime-regression/issues/8) | [F1-05 — Chuẩn bị dữ liệu chung](F1-05-shared-data-preparation.md) | Nguyên | Sau protocol và EDA |
 | [#5](https://github.com/Dangkhanh01/f1-laptime-regression/issues/5) | [F1-06 — Mô hình và đánh giá](F1-06-models-evaluation.md) | Cả nhóm, mỗi người một model | Sau dữ liệu nền/split từ F1-05 |
-| [#6](https://github.com/Dangkhanh01/f1-laptime-regression/issues/6) | [F1-07 — Demo và video](F1-07-demo-video.md) | Nguyên, đề xuất | Sau pipeline/artifact từ F1-06 |
-| [#7](https://github.com/Dangkhanh01/f1-laptime-regression/issues/7) | [F1-08 — Báo cáo và nộp bài](F1-08-report-outline.md) | Khang tổng hợp, cả nhóm viết | Backlog; sau EDA và có định hướng model |
+| [#6](https://github.com/Dangkhanh01/f1-laptime-regression/issues/6) | [F1-07 — Ứng dụng demo](F1-07-demo-app.md) | Danh | Sau F1-06, tự khôi phục bốn pipeline từ repo và dùng kết quả 2025 đã lưu để làm app |
+| [#7](https://github.com/Dangkhanh01/f1-laptime-regression/issues/7) | [F1-08 — Báo cáo và nộp bài](F1-08-report-outline.md) | Khang tổng hợp, cả nhóm viết | Viết sau EDA, nhận app F1-07 và video F1-09 để hoàn tất gói nộp |
+| Chờ gán Issue riêng | [F1-09 — Quay video demo](F1-09-demo-video.md) | Nguyên | Soạn lời dẫn theo đặc tả, quay sau khi Danh bàn giao app F1-07 |
 
 Khi mở PR, tra số Issue GitHub theo mã task trong bảng trên.
 
 Khánh là leader; các phân công ghi “đề xuất” được nhóm thống nhất khi nói chuyện.
 F1-06 đã chốt bốn thiết kế, người phụ trách và cách đánh giá trong trang task.
-F1-07 sẽ bổ sung chi tiết giao diện sau khi nhận pipeline được chọn.
+Danh bàn giao app cho Nguyên quay video. Khang nhận ảnh giao diện từ Danh và file video từ Nguyên.
 
 ## Chỉ ghi lại kết luận
 

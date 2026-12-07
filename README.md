@@ -4,9 +4,8 @@ Dự án Machine Learning nghiên cứu và dự đoán thời gian hoàn thành
 bằng Linear Regression. Dự án tập trung vào thiết kế đặc trưng, đánh giá công bằng giữa
 các mô hình và diễn giải kết quả trên dữ liệu nhiều mùa giải.
 
-**Trạng thái:** đã có cấu trúc, môi trường, kiểm kê dữ liệu F1-02, giao thức thực nghiệm F1-03,
-[notebook EDA F1-04 trên tập train](docs/eda-findings.ipynb) và pipeline chuẩn bị dữ liệu chung F1-05.
-Mô hình và ứng dụng demo sẽ được triển khai trong các giai đoạn tiếp theo.
+**Trạng thái:** đã hoàn thành kiểm kê F1-02, giao thức F1-03, [EDA F1-04](docs/eda-findings.ipynb),
+pipeline chuẩn bị dữ liệu F1-05, bốn mô hình M1–M4 ở F1-06 và ứng dụng demo Streamlit local F1-07.
 
 ## Mục tiêu
 
@@ -44,7 +43,7 @@ chốt trước khi làm EDA.
 | Xử lý dữ liệu | pandas, NumPy |
 | Mô hình và tiền xử lý | scikit-learn Pipeline |
 | Lưu mô hình | joblib |
-| Biểu đồ | Matplotlib, Seaborn |
+| Biểu đồ | Matplotlib, Seaborn, Altair |
 | Giao diện demo | Streamlit chạy local |
 | Chất lượng code | Ruff, pytest, GitHub Actions |
 
@@ -158,6 +157,38 @@ Tài liệu giao việc chi tiết nằm tại [Hướng dẫn khởi động nh
 Mỗi thành viên đọc trang task của mình để nắm phạm vi, các bước làm, đầu ra và tiêu chí
 nghiệm thu. Tài liệu kỹ thuật và các task tiếp theo được bổ sung khi có kết quả và quyết định
 từ bước trước.
+
+## Chạy ứng dụng demo Streamlit (F1-07)
+
+Từ gốc repo, chạy các lệnh sau với bản clone có đầy đủ lịch sử Git:
+
+```sh
+uv sync --locked --python 3.11.9
+uv run --locked python -m scripts.prepare_data
+uv run --locked python -m scripts.restore_pipelines
+uv run --locked python -m scripts.final_evaluation
+uv run --locked streamlit run app/main.py
+```
+
+Dữ liệu nguồn đã có trong `data/raw/`. Lệnh chuẩn bị tạo `data/processed/` để app tra
+vòng thật theo `row_id`. Lệnh khôi phục dùng bốn run trong
+[bảng so sánh F1-06](reports/models/comparison.csv) và kiểm tra SHA-256 của mỗi
+`artifacts/<model>/<run_id>/pipeline.joblib`. Nếu bản tái tạo khác SHA-256, lấy file
+gốc từ thành viên bàn giao và đặt đúng đường dẫn trong `metadata.json` của run.
+Thư mục `artifacts/` nằm local và được Git bỏ qua.
+
+App mở ở mùa 2025 với dự đoán M4 đã lưu. Hai file
+[CSV theo vòng](reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_predictions.csv)
+và [JSON tổng hợp](reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_summary.json)
+lấy từ [bàn giao F1-06](docs/tasks/F1-06-models-evaluation.md).
+Lệnh `scripts.final_evaluation` ở trên xác minh bộ kết quả đã công bố. Khi thiếu bộ
+kết quả 2025, app có nút chuyển sang mùa 2024.
+
+Ở mùa 2024, bấm **Dự đoán** để so sánh bốn pipeline. Chọn **Dữ liệu thực tế 2024**
+để xem trung vị và số vòng theo tuổi lốp. Khi sửa đầu vào của một vòng thật,
+app chuyển sang **Vòng giả định**. Nút **Khôi phục vòng thật đã chọn** nạp lại tám ô.
+
+[Mã vòng và ảnh dùng cho video F1-09](reports/demo/README.md).
 
 ## Thành viên và sản phẩm bàn giao
 
