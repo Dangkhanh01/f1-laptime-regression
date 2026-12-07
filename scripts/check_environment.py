@@ -14,6 +14,7 @@ for module, package in [
     ("matplotlib", "matplotlib"),
     ("seaborn", "seaborn"),
     ("streamlit", "streamlit"),
+    ("altair", "altair"),
     ("pyarrow", "pyarrow"),
 ]:
     importlib.import_module(module)

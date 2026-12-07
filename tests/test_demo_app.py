@@ -1,0 +1,575 @@
+"""Tests for the F1-07 Streamlit demo, artifact verification, and prediction logic."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import joblib
+import numpy as np
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from f1_lap_time.data_preparation import TARGET_COLUMN
+from f1_lap_time.demo import (
+    VALIDATION_SAMPLE_FORM_DEFAULTS,
+    LoadedModelBundle,
+    load_model_specs,
+    load_verified_pipelines,
+    map_prior_tyre_laps_to_tyre_life,
+    parse_and_validate_form_inputs,
+    predict_all_models,
+)
+from f1_lap_time.m1 import build_m1
+from f1_lap_time.m2 import build_m2
+from f1_lap_time.m3 import build_m3
+from f1_lap_time.m4 import build_m4
+from f1_lap_time.protocol import sha256_file
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class _FailingPipeline:
+    """Minimal picklable/in-memory pipeline stub that fails on predict."""
+
+    def predict(self, frame: pd.DataFrame) -> np.ndarray:
+        raise RuntimeError("Simulated prediction failure")
+
+
+def _fit_synthetic_pipelines(tmp_path: Path) -> tuple[Path, list[Any]]:
+    """Train tiny M1-M4 pipelines on a small synthetic frame and write matching metadata."""
+    train_df = pd.DataFrame(
+        [
+            {
+                "EventName": "Bahrain Grand Prix",
+                "LapNumber": 2.0,
+                "Compound": "SOFT",
+                "FreshTyre": False,
+                "Stint": 1.0,
+                "TyreLife": 5.0,
+                "Driver": "VER",
+                "Team": "Red Bull Racing",
+                TARGET_COLUMN: 96.3,
+            },
+            {
+                "EventName": "Abu Dhabi Grand Prix",
+                "LapNumber": 25.0,
+                "Compound": "HARD",
+                "FreshTyre": True,
+                "Stint": 2.0,
+                "TyreLife": 12.0,
+                "Driver": "HAM",
+                "Team": "Mercedes",
+                TARGET_COLUMN: 89.5,
+            },
+            {
+                "EventName": "Bahrain Grand Prix",
+                "LapNumber": 30.0,
+                "Compound": "MEDIUM",
+                "FreshTyre": True,
+                "Stint": 2.0,
+                "TyreLife": 10.0,
+                "Driver": "LEC",
+                "Team": "Ferrari",
+                TARGET_COLUMN: 94.1,
+            },
+            {
+                "EventName": "Saudi Arabian Grand Prix",
+                "LapNumber": 15.0,
+                "Compound": "HARD",
+                "FreshTyre": False,
+                "Stint": 1.0,
+                "TyreLife": 8.0,
+                "Driver": "ALB",
+                "Team": "Williams",
+                TARGET_COLUMN: 92.8,
+            },
+        ]
+    )
+
+    configs = {
+        "M1": json.loads((ROOT / "configs/models/m1.json").read_text("utf-8")),
+        "M2": json.loads((ROOT / "configs/models/m2.json").read_text("utf-8")),
+        "M3": json.loads((ROOT / "configs/models/m3.json").read_text("utf-8")),
+        "M4": json.loads((ROOT / "configs/models/m4.json").read_text("utf-8")),
+    }
+    pipelines = {
+        "M1": build_m1(configs["M1"]).fit(
+            train_df[configs["M1"]["features"]], train_df[TARGET_COLUMN]
+        ),
+        "M2": build_m2(configs["M2"]).fit(
+            train_df[configs["M2"]["features"]], train_df[TARGET_COLUMN]
+        ),
+        "M3": build_m3(configs["M3"]).fit(
+            train_df[configs["M3"]["features"]], train_df[TARGET_COLUMN]
+        ),
+        "M4": build_m4(configs["M4"], alpha=10.0).fit(
+            train_df[configs["M4"]["features"]], train_df[TARGET_COLUMN]
+        ),
+    }
+
+    specs = load_model_specs(ROOT)
+    (tmp_path / "configs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "configs" / "experiment.json").write_text(
+        (ROOT / "configs" / "experiment.json").read_text("utf-8"), encoding="utf-8"
+    )
+
+    for spec in specs:
+        pipe = pipelines[spec.model]
+        art_file = tmp_path / spec.artifact_path
+        art_file.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(pipe, art_file)
+        art_hash = sha256_file(art_file)
+
+        src_report_dir = ROOT / "reports" / "models" / spec.model / spec.run_id
+        dst_report_dir = tmp_path / "reports" / "models" / spec.model / spec.run_id
+        dst_report_dir.mkdir(parents=True, exist_ok=True)
+
+        meta = json.loads((src_report_dir / "metadata.json").read_text("utf-8"))
+        meta["artifact_sha256"] = art_hash
+        (dst_report_dir / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        (dst_report_dir / "scores.csv").write_text(
+            (src_report_dir / "scores.csv").read_text("utf-8"), encoding="utf-8"
+        )
+
+    return tmp_path, list(pipelines.values())
+
+
+def test_load_model_specs_reads_locked_runs_and_marks_m4_winner() -> None:
+    specs = load_model_specs(ROOT)
+    assert [s.model for s in specs] == ["M1", "M2", "M3", "M4"]
+    assert [s.run_id for s in specs] == [
+        "m1-20261128T100841Z-eeeb6586",
+        "m2-20261201T215820Z-f55a18c1",
+        "m3-20261201T051944Z-e3b0c430",
+        "m4-a10-20261202T043843Z-6db65b4f",
+    ]
+    winners = [s.model for s in specs if s.is_winner]
+    assert winners == ["M4"]
+    assert specs[3].validation_mae_s == pytest.approx(2.2487782557201843, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("prior", "expected"),
+    [
+        (0, 1.0),
+        (0.0, 1.0),
+        (4, 5.0),
+        (12.5, 13.5),
+    ],
+)
+def test_map_prior_tyre_laps_valid(prior: float, expected: float) -> None:
+    assert map_prior_tyre_laps_to_tyre_life(prior) == pytest.approx(expected)
+
+
+def test_map_prior_tyre_laps_missing_and_invalid() -> None:
+    assert math.isnan(map_prior_tyre_laps_to_tyre_life(None))
+    assert math.isnan(map_prior_tyre_laps_to_tyre_life(float("nan")))
+    with pytest.raises(ValueError, match="không được âm"):
+        map_prior_tyre_laps_to_tyre_life(-1)
+    with pytest.raises(ValueError, match="hữu hạn"):
+        map_prior_tyre_laps_to_tyre_life(float("inf"))
+
+
+def test_parse_and_validate_form_inputs_cases() -> None:
+    # 1. Validation sample
+    res = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=False,
+        stint=1,
+        prior_tyre_laps_raw="4",
+        driver="VER",
+        team="Red Bull Racing",
+    )
+    assert res.ok
+    assert res.row_dict is not None
+    assert res.row_dict["TyreLife"] == pytest.approx(5.0)
+
+    # 2. Tyre life = 0 -> TyreLife = 1.0
+    res_zero = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=True,
+        stint=1,
+        prior_tyre_laps_raw="0",
+        driver="VER",
+        team="Red Bull Racing",
+    )
+    assert res_zero.ok and res_zero.row_dict is not None
+    assert res_zero.row_dict["TyreLife"] == pytest.approx(1.0)
+
+    # 3. Blank tyre life -> NaN
+    res_blank = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=False,
+        stint=1,
+        prior_tyre_laps_raw="   ",
+        driver="VER",
+        team="Red Bull Racing",
+    )
+    assert res_blank.ok and res_blank.row_dict is not None
+    assert math.isnan(res_blank.row_dict["TyreLife"])
+
+    # 4. Negative tyre life -> validation error
+    res_neg = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=False,
+        stint=1,
+        prior_tyre_laps_raw="-2",
+        driver="VER",
+        team="Red Bull Racing",
+    )
+    assert not res_neg.ok
+    assert "prior_tyre_laps" in res_neg.errors
+
+    # 5. Unseen category detection
+    res_unseen = parse_and_validate_form_inputs(
+        event_name="Madrid Grand Prix",
+        lap_number=5,
+        compound="HYPERSOFT",
+        fresh_tyre=True,
+        stint=1,
+        prior_tyre_laps_raw="0",
+        driver="NEW_DRV",
+        team="New Racing",
+        train_categories={
+            "EventName": frozenset({"Bahrain Grand Prix"}),
+            "Compound": frozenset({"SOFT"}),
+            "Driver": frozenset({"VER"}),
+            "Team": frozenset({"Red Bull Racing"}),
+        },
+    )
+    assert res_unseen.ok
+    assert len(res_unseen.unseen_notes) == 4
+
+
+def test_load_verified_pipelines_rejects_hash_mismatch_and_missing(tmp_path: Path) -> None:
+    specs = load_model_specs(ROOT)
+    # Create wrong binary at M1 path
+    bad_file = tmp_path / specs[0].artifact_path
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_bytes(b"corrupted-not-valid")
+
+    bundles = load_verified_pipelines(ROOT, artifacts_root=tmp_path, specs=specs)
+    assert bundles[0].status == "hash_mismatch"
+    assert bundles[0].pipeline is None
+    assert bundles[1].status == "missing_artifact"
+    assert bundles[2].status == "missing_artifact"
+    assert bundles[3].status == "missing_artifact"
+
+
+def test_predict_all_models_isolates_failure_and_handles_edge_inputs(tmp_path: Path) -> None:
+    synth_root, _ = _fit_synthetic_pipelines(tmp_path)
+    bundles = load_verified_pipelines(synth_root)
+    assert all(b.status == "ready" for b in bundles)
+
+    # Edge inputs: tyre_life=0 (->1.0), blank (->NaN), and unseen category
+    for prior_raw in ("0", ""):
+        parsed = parse_and_validate_form_inputs(
+            event_name="Madrid Grand Prix",
+            lap_number=5,
+            compound="HYPERSOFT",
+            fresh_tyre=True,
+            stint=2,
+            prior_tyre_laps_raw=prior_raw,
+            driver="NEW_DRV",
+            team="Independent Team",
+        )
+        assert parsed.ok and parsed.row_dict is not None
+        results = predict_all_models(parsed.row_dict, bundles)
+        assert all(
+            r.status == "ok" and r.y_pred_s is not None and np.isfinite(r.y_pred_s) for r in results
+        )
+
+    # Driver change invariance for M1/M2 vs change for M3/M4
+    lap_ver = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=False,
+        stint=1,
+        prior_tyre_laps_raw="4",
+        driver="VER",
+        team="Red Bull Racing",
+    ).row_dict
+    lap_ham = parse_and_validate_form_inputs(
+        event_name="Bahrain Grand Prix",
+        lap_number=2,
+        compound="SOFT",
+        fresh_tyre=False,
+        stint=1,
+        prior_tyre_laps_raw="4",
+        driver="HAM",
+        team="Red Bull Racing",
+    ).row_dict
+    assert lap_ver is not None and lap_ham is not None
+    res_ver = {r.spec.model: r.y_pred_s for r in predict_all_models(lap_ver, bundles)}
+    res_ham = {r.spec.model: r.y_pred_s for r in predict_all_models(lap_ham, bundles)}
+    assert res_ver["M1"] == pytest.approx(res_ham["M1"], abs=1e-12)
+    assert res_ver["M2"] == pytest.approx(res_ham["M2"], abs=1e-12)
+    assert res_ver["M3"] != pytest.approx(res_ham["M3"], abs=1e-6)
+    assert res_ver["M4"] != pytest.approx(res_ham["M4"], abs=1e-6)
+
+    # Partial runtime predict error: M3 fails, M1/M2/M4 still return results
+    broken_bundles = [
+        bundles[0],
+        bundles[1],
+        LoadedModelBundle(
+            spec=bundles[2].spec,
+            status="ready",
+            pipeline=_FailingPipeline(),
+            status_message="ready",
+        ),
+        bundles[3],
+    ]
+    partial_results = predict_all_models(lap_ver, broken_bundles)
+    assert [r.status for r in partial_results] == ["ok", "ok", "predict_error", "ok"]
+
+
+@pytest.mark.parametrize("model", ["M1", "M2", "M3", "M4"])
+def test_locked_artifact_matches_validation_example(model: str) -> None:
+    from f1_lap_time.demo import VALIDATION_SAMPLE_ROW_ID
+
+    spec = next(spec for spec in load_model_specs(ROOT) if spec.model == model)
+    (bundle,) = load_verified_pipelines(ROOT, specs=[spec])
+    if bundle.status == "missing_artifact":
+        pytest.skip(f"{model} pipeline is local; run scripts.restore_pipelines")
+    assert bundle.status == "ready", bundle.status_message
+    assert spec.validation_example_row_id == VALIDATION_SAMPLE_ROW_ID
+    values = VALIDATION_SAMPLE_FORM_DEFAULTS.copy()
+    values["prior_tyre_laps_raw"] = values.pop("prior_tyre_laps")
+    validated = parse_and_validate_form_inputs(**values)
+    assert validated.ok and validated.row_dict is not None
+    (sample,) = predict_all_models(validated.row_dict, [bundle])
+    assert sample.y_pred_s is not None and spec.validation_example_pred_s is not None
+    assert abs(sample.y_pred_s - spec.validation_example_pred_s) < 1e-9
+
+
+def test_final_test_threshold_uses_unrounded_error() -> None:
+    from f1_lap_time.demo import final_test_metrics
+
+    table = pd.DataFrame({"y_true": [90.0] * 4, "y_pred": [88.0, 92.0, 92.000001, 89.0]})
+    result = final_test_metrics(table)
+    assert result.n_laps == 4
+    assert result.within_2s_count == 3
+    assert result.within_2s_percent == 75.0
+    assert result.mae_s == pytest.approx(1.75000025)
+
+
+@pytest.mark.parametrize(
+    ("prediction", "label"),
+    [
+        (89.0, "-1,000 s · Nhanh hơn"),
+        (90.0, "0,000 s · Khớp thực tế"),
+        (91.0, "+1,000 s · Chậm hơn"),
+    ],
+)
+def test_signed_error_uses_prediction_minus_actual(prediction: float, label: str) -> None:
+    from app.main import difference
+
+    assert difference(prediction, 90.0) == label
+
+
+@pytest.fixture
+def demo_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root, _ = _fit_synthetic_pipelines(tmp_path)
+    samples = [
+        ("2024_Bahrain_Grand_Prix_R_VER_2", 2024, "VER", 2, 5, 98.0, "validation"),
+        ("2024_Bahrain_Grand_Prix_R_VER_3", 2024, "VER", 3, 5, 90.0, "validation"),
+        ("2024_Bahrain_Grand_Prix_R_HAM_5", 2024, "HAM", 5, 6, 92.0, "validation"),
+        ("2025_Bahrain_Grand_Prix_R_VER_2", 2025, "VER", 2, 5, 94.0, "test"),
+        ("2025_Bahrain_Grand_Prix_R_VER_3", 2025, "VER", 3, None, 96.0, "test"),
+    ]
+    records = [
+        {
+            "row_id": row_id,
+            "Year": year,
+            "Session": "R",
+            "EventName": "Bahrain Grand Prix",
+            "EventKey": f"{year} Bahrain Grand Prix",
+            "IsAccurate": True,
+            "LapNumber": lap,
+            "Compound": "SOFT" if age is not None else None,
+            "FreshTyre": False,
+            "Stint": 1 if age is not None else None,
+            "TyreLife": age,
+            "Driver": driver,
+            "Team": "Red Bull Racing",
+            "LapTimeSec": time,
+            "split": split,
+        }
+        for row_id, year, driver, lap, age, time, split in samples
+    ]
+    alternative = {
+        **records[0],
+        "row_id": "2024_Abu_Dhabi_Grand_Prix_R_HAM_2",
+        "EventName": "Abu Dhabi Grand Prix",
+        "EventKey": "2024 Abu Dhabi Grand Prix",
+        "Driver": "HAM",
+        "Compound": "HARD",
+    }
+    frame = pd.DataFrame([*records, alternative])
+    processed = root / "data/processed"
+    processed.mkdir(parents=True)
+    frame.drop(columns="split").to_csv(processed / "base.csv", index=False)
+    frame[["row_id", "split"]].to_csv(processed / "splits.csv", index=False)
+    outputs = {
+        name + "_csv": {"sha256": sha256_file(processed / f"{name}.csv")}
+        for name in ("base", "splits")
+    }
+    (processed / "metadata.json").write_text(json.dumps({"processed_outputs": outputs}), "utf-8")
+    winner = next(spec for spec in load_model_specs(root) if spec.is_winner)
+    release = root / "reports/models" / winner.model / winner.run_id
+    csv_path = release / "final_test_predictions.csv"
+    pd.DataFrame(
+        {
+            "row_id": [r[0] for r in samples[-2:]],
+            "y_true": [94.0, 96.0],
+            "y_pred": [92.0, 99.0],
+            "run_id": winner.run_id,
+        }
+    ).to_csv(csv_path, index=False)
+    (release / "final_test_summary.json").write_text(
+        json.dumps(
+            {
+                "run_id": winner.run_id,
+                "model": winner.model,
+                "split": "final_test",
+                "artifact_sha256": winner.artifact_sha256,
+                "predictions_sha256": sha256_file(csv_path),
+                "n_laps": 2,
+                "mae_s": 2.5,
+                "within_2s_count": 1,
+                "within_2s_percent": 50.0,
+            }
+        ),
+        "utf-8",
+    )
+    monkeypatch.setenv("F1_APP_REPO_ROOT", str(root))
+    monkeypatch.setenv("F1_APP_ARTIFACTS_ROOT", str(root))
+    return root
+
+
+def _app() -> AppTest:
+    return AppTest.from_file(str(ROOT / "app/main.py"), default_timeout=20).run()
+
+
+def test_2025_real_lap_lookup_and_edits_hide_answers(demo_root: Path) -> None:
+    app = _app()
+    assert not app.exception
+    assert app.metric[0].value == "92,000 s"
+    totals = [item.value for item in app.metric[1:]]
+    app.button(key="reveal").click().run()
+    assert app.metric[1].value == "94,000 s"
+    app.selectbox(key="lookup_lap").select(3).run()
+    assert app.metric[0].value == "99,000 s"
+    assert [item.value for item in app.metric[1:]] == totals
+    assert app.number_input(key="input_stint").value is None
+    assert app.selectbox(key="input_compound").value is None
+    assert app.text_input(key="input_prior_tyre_laps").value == ""
+    app.button(key="reveal").click().run()
+    assert app.metric[1].value == "96,000 s"
+    app.text_input(key="input_prior_tyre_laps").set_value("-2").run()
+    assert any("không được âm" in error.value for error in app.error)
+    assert len(app.button(key="predict").label) > 0
+    assert not any(item.value in {"99,000 s", "96,000 s"} for item in app.metric)
+    assert any("Vòng giả định" in item.value for item in app.subheader)
+    app.text_input(key="input_prior_tyre_laps").set_value("0").run()
+    app.button(key="predict").click().run()
+    assert len(app.metric) == 4  # whole-test metrics and one live model
+    app.button(key="restore_lap").click().run()
+    assert app.metric[0].value == "99,000 s"
+    assert app.text_input(key="input_prior_tyre_laps").value == ""
+
+
+def test_2024_lookup_partial_models_and_stale_predictions(demo_root: Path) -> None:
+    specs = load_model_specs(demo_root)
+    (demo_root / specs[1].artifact_path).unlink()
+    app = _app()
+    app.radio(key="season").set_value(2024).run()
+    assert app.selectbox(key="lookup_driver").value == "VER"
+    app.selectbox(key="lookup_driver").select("HAM").run()
+    assert app.selectbox(key="lookup_lap").options == ["5"]
+    assert app.selectbox(key="input_driver").value == "HAM"
+    app.button(key="reveal").click().run()
+    assert app.metric[0].value == "92,000 s"
+    app.button(key="predict").click().run()
+    assert not app.exception
+    assert any("M2" in message.value for message in app.warning)
+    assert len(app.metric) == 4
+    app.selectbox(key="lookup_driver").select("VER").run()
+    assert app.selectbox(key="lookup_lap").options == ["2", "3"]
+    assert not app.metric
+    app.button(key="predict").click().run()
+    assert len(app.metric) == 3
+    app.selectbox(key="input_driver").select("HAM").run()
+    assert not app.metric
+    assert any("Vòng giả định" in item.value for item in app.subheader)
+
+
+def test_missing_published_file_keeps_2024_available(demo_root: Path) -> None:
+    next(demo_root.glob("reports/models/M4/*/final_test_predictions.csv")).unlink()
+    app = _app()
+    assert any("đang chờ bàn giao" in message.value for message in app.warning)
+    assert not app.metric
+    app.button(key="show_2024").click().run()
+    assert app.radio(key="season").value == 2024
+    assert app.selectbox(key="input_event_name").value == "Bahrain Grand Prix"
+
+
+def test_changing_season_opens_its_sample_after_looking_up_another_event(demo_root: Path) -> None:
+    app = _app()
+    app.radio(key="season").set_value(2024).run()
+    app.selectbox(key="lookup_event").select("Abu Dhabi Grand Prix").run()
+    assert app.selectbox(key="lookup_driver").options == ["HAM"]
+    assert app.selectbox(key="input_event_name").value == "Abu Dhabi Grand Prix"
+    app.radio(key="season").set_value(2025).run()
+    assert app.selectbox(key="input_event_name").value == "Bahrain Grand Prix"
+    app.radio(key="season").set_value(2024).run()
+    assert app.selectbox(key="input_event_name").value == "Bahrain Grand Prix"
+    assert app.selectbox(key="input_driver").value == "VER"
+
+
+def test_tyre_charts_match_filtered_rows_and_shared_prediction_tooltip(demo_root: Path) -> None:
+    from app.main import actual_age_chart, prediction_age_chart
+    from f1_lap_time.data_preparation import load_prepared_data
+    from f1_lap_time.demo import observed_tyre_trend, predict_tyre_trend
+
+    frame, _ = load_prepared_data(demo_root, split="validation")
+    extra = frame.iloc[[0]].assign(TyreLife=float("nan"), LapTimeSec=1000.0)
+    mixed = pd.concat([frame, extra, frame.iloc[[0]].assign(Compound="HARD", LapTimeSec=1010.0)])
+    actual = observed_tyre_trend(mixed, "Bahrain Grand Prix", "SOFT")
+    assert actual.to_dict("records") == [
+        {"age": 4.0, "median_s": 94.0, "n_laps": 2},
+        {"age": 5.0, "median_s": 92.0, "n_laps": 1},
+    ]
+    assert observed_tyre_trend(frame, "Bahrain Grand Prix", "WET").empty
+    spec = actual_age_chart(actual).to_dict()
+    assert [t["field"] for t in spec["encoding"]["tooltip"]] == ["age", "median_s", "n_laps"]
+    row = frame.iloc[0].to_dict()
+    bundles = load_verified_pipelines(demo_root)
+    trend, failures = predict_tyre_trend(row, bundles, [0, 4, 8])
+    assert not failures
+    assert trend["M1"].nunique() == 1
+    assert row["TyreLife"] == 5
+    direct = predict_all_models(row, bundles)
+    for result in direct:
+        assert trend.loc[1, result.spec.model] == result.y_pred_s
+    spec = prediction_age_chart(trend).to_dict()
+    assert [t["field"] for t in spec["layer"][-1]["encoding"]["tooltip"]] == [
+        "age",
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+    ]

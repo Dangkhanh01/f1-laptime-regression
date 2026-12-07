@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.11.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -163,6 +163,7 @@ name = "f1-lap-time"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "altair" },
     { name = "joblib" },
     { name = "matplotlib" },
     { name = "numpy" },
@@ -181,6 +182,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "altair", specifier = ">=6.3.0" },
     { name = "joblib" },
     { name = "matplotlib" },
     { name = "numpy" },
