@@ -1,5 +1,7 @@
 # Vòng mẫu và ảnh demo F1-07
 
+[Cài đặt và chạy app demo](../../README.md#chạy-ứng-dụng-demo-streamlit-f1-07)
+
 ## Mùa 2025
 
 Mở app và giữ vòng mặc định `2025_Bahrain_Grand_Prix_R_VER_2`. M4 dự đoán
