@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,13 +99,6 @@ DEFAULT_TEAM_OPTIONS: tuple[str, ...] = (
     "Red Bull Racing",
     "Williams",
 )
-
-TRAIN_UNSEEN_VALIDATION_LABELS: dict[str, frozenset[str]] = {
-    "EventName": frozenset({"Chinese Grand Prix"}),
-    "Compound": frozenset(),
-    "Driver": frozenset({"BEA", "COL", "DOO"}),
-    "Team": frozenset({"Kick Sauber", "RB"}),
-}
 
 VALIDATION_SAMPLE_ROW_ID = "2024_Bahrain_Grand_Prix_R_VER_2"
 
@@ -226,129 +221,218 @@ class ModelPredictionResult:
     status: str  # "ok" | "missing_artifact" | "hash_mismatch" | "load_error" | "predict_error"
     y_pred_s: float | None
     message: str
+    category_checks: list[CategoryCheck] = field(default_factory=list)
+    tyre_domain_checks: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def unseen_notes(self) -> list[str]:
+        return [
+            check.message
+            for check in self.category_checks
+            if check.status in {"unseen", "insufficient_data"}
+        ]
 
 
-def _resolve_winner_model(
-    rows: list[dict[str, Any]],
-    *,
-    tie_threshold_s: float = 0.005,
-) -> str:
-    """Pick the winning model using F1-06 unrounded validation MAE & tie-breaking rules."""
-    min_mae = min(r["validation_mae_s"] for r in rows)
-    mae_tied = [r for r in rows if r["validation_mae_s"] - min_mae <= tie_threshold_s]
-    if len(mae_tied) == 1:
-        return str(mae_tied[0]["model"])
-    min_rmse = min(r["validation_rmse_s"] for r in mae_tied)
-    rmse_tied = [r for r in mae_tied if r["validation_rmse_s"] - min_rmse <= tie_threshold_s]
-    if len(rmse_tied) == 1:
-        return str(rmse_tied[0]["model"])
-    winner = min(rmse_tied, key=lambda r: len(r["features_list"]))
-    return str(winner["model"])
+@dataclass(frozen=True)
+class CategoryCheck:
+    field: str
+    value: str
+    model: str
+    status: str  # seen | unseen | missing | insufficient_data | not_used
+    handling: str
+
+    @property
+    def message(self) -> str:
+        if self.status == "insufficient_data":
+            return f"{self.model} · {self.field} '{self.value}': không đủ dữ liệu để kiểm tra."
+        handling = {
+            "all_zero": "encoder handle_unknown='ignore' mã hóa bằng toàn bộ số 0",
+            "unknown": "chưa xác định được cách encoder xử lý",
+            "error": "encoder từ chối nhãn mới",
+        }.get(self.handling, self.handling)
+        return f"{self.model} · {self.field} '{self.value}': {self.status}; {handling}."
 
 
-def load_model_specs(repo_root: Path | str | None = None) -> list[ModelRunSpec]:
-    """Read the locked F1-06 model metadata and the released validation table."""
-    root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
-    exp_cfg_path = root / "configs" / "experiment.json"
-    tie_threshold_s = 0.005
-    if exp_cfg_path.is_file():
-        exp_cfg = json.loads(exp_cfg_path.read_text(encoding="utf-8"))
-        tie_threshold_s = float(
-            exp_cfg.get("evaluation", {})
-            .get("model_selection", {})
-            .get("tie_breaking_threshold_seconds", 0.005)
-        )
+def _category_status(value: str, known: frozenset[str] | None) -> str:
+    if known is None:
+        return "insufficient_data"
+    return "seen" if value in known else "unseen"
 
-    raw_rows: list[dict[str, Any]] = []
-    for defn in LOCKED_RUN_DEFINITIONS:
-        run_dir = root / "reports" / "models" / defn.model / defn.run_id
-        meta = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
-        scores_df = pd.read_csv(run_dir / "scores.csv")
-        if meta.get("model") != defn.model or meta.get("run_id") != defn.run_id:
-            raise ValueError(
-                f"Metadata mismatch in {run_dir}: expected {defn.model}/{defn.run_id}, "
-                f"got {meta.get('model')}/{meta.get('run_id')}"
-            )
-        scores_by_split = scores_df.set_index("split")
-        val_row = scores_by_split.loc["validation"]
-        train_row = scores_by_split.loc["train"]
-        val_example = meta.get("validation_example", {})
 
-        raw_rows.append(
+def category_warnings(
+    row: dict[str, Any],
+    bundles: list[LoadedModelBundle],
+    train_categories: dict[str, frozenset[str]] | None = None,
+) -> list[CategoryCheck]:
+    """Inspect fitted encoders; train-only categories are a fallback, never validation labels."""
+    checks = []
+    for bundle in bundles:
+        encoders = {}
+        fitted = False
+        try:
+            preprocess = bundle.pipeline.named_steps["preprocess"]
+            transformers = preprocess.transformers_
+            fitted = True
+            for _, transformer, columns in transformers:
+                if hasattr(transformer, "named_steps"):
+                    encoder = transformer.named_steps.get("onehotencoder")
+                    if encoder is not None and hasattr(encoder, "categories_"):
+                        for col, categories in zip(columns, encoder.categories_, strict=True):
+                            encoders[col] = (
+                                frozenset(map(str, categories)),
+                                encoder.handle_unknown,
+                            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            logging.getLogger(__name__).debug("No fitted categories for %s", bundle.spec.model)
+        for col in ("EventName", "Compound", "Driver", "Team"):
+            value = row.get(col)
+            if col not in bundle.spec.features_list:
+                continue
+            if fitted and col not in encoders:
+                checks.append(
+                    CategoryCheck(col, str(value), bundle.spec.model, "not_used", "dropped_feature")
+                )
+                continue
+            if value is None or pd.isna(value) or str(value).strip() == "":
+                checks.append(
+                    CategoryCheck(col, "", bundle.spec.model, "missing", "pipeline_imputation")
+                )
+                continue
+            known, policy = encoders.get(col, ((train_categories or {}).get(col), None))
+            status = _category_status(str(value), known)
+            handling = "all_zero" if policy == "ignore" else (policy or "unknown")
+            checks.append(CategoryCheck(col, str(value), bundle.spec.model, status, handling))
+    return checks
+
+
+def observed_tyre_domains(laps: pd.DataFrame) -> pd.DataFrame:
+    """Observed TyreLife_start intervals by split × EventName × Compound; exclude final test."""
+    selected = laps.loc[laps["split"].isin(["train", "validation"])].copy()
+    ages = pd.to_numeric(selected["TyreLife"], errors="raise") - 1
+    selected = selected.assign(age=ages).loc[ages.notna() & np.isfinite(ages) & ages.ge(0)]
+    return selected.groupby(["split", "EventName", "Compound"], as_index=False).agg(
+        min_age=("age", "min"), max_age=("age", "max"), n_samples=("age", "size")
+    )
+
+
+def check_tyre_domain(
+    domains: pd.DataFrame, event: str, compound: str, ages: Iterable[float | None], *, split: str
+) -> pd.DataFrame:
+    """Return interval membership for an input or sweep, with population and split provenance."""
+    if split not in {"train", "validation"}:
+        raise ValueError("Only train and validation domains may be inspected")
+    subset = (
+        domains
+        if domains.empty
+        else domains.loc[
+            domains["split"].eq(split)
+            & domains["EventName"].eq(event)
+            & domains["Compound"].eq(compound)
+        ]
+    )
+    interval = None if subset.empty else subset.iloc[0]
+    points = []
+    for age in ages:
+        available = interval is not None and age is not None and math.isfinite(float(age))
+        status = "insufficient_data"
+        if available:
+            status = "inside" if interval.min_age <= age <= interval.max_age else "outside"
+        points.append(
             {
-                "defn": defn,
-                "features_list": tuple(meta["features_list"]),
-                "artifact_path": Path(meta["artifact_path"]),
-                "artifact_sha256": str(meta["artifact_sha256"]),
-                "validation_mae_s": float(val_row["mae_s"]),
-                "validation_rmse_s": float(val_row["rmse_s"]),
-                "validation_r2": float(val_row["r2"]),
-                "train_mae_s": float(train_row["mae_s"]),
-                "validation_example_row_id": str(val_example.get("row_id", "")),
-                "validation_example_pred_s": (
-                    float(val_example["y_pred_s"]) if "y_pred_s" in val_example else None
-                ),
+                "age": age,
+                "split": split,
+                "EventName": event,
+                "Compound": compound,
+                "status": status,
+                "n_samples": 0 if interval is None else int(interval.n_samples),
+                "min_age": None if interval is None else float(interval.min_age),
+                "max_age": None if interval is None else float(interval.max_age),
             }
         )
+    return pd.DataFrame(points)
 
-    winner_input = [
-        {
-            "model": row["defn"].model,
-            "validation_mae_s": row["validation_mae_s"],
-            "validation_rmse_s": row["validation_rmse_s"],
-            "features_list": row["features_list"],
-        }
-        for row in raw_rows
-    ]
-    winner_model = _resolve_winner_model(winner_input, tie_threshold_s=tie_threshold_s)
-    comparison_path = root / "reports" / "models" / "comparison.csv"
-    if comparison_path.is_file():
-        comparison = pd.read_csv(comparison_path)
-        validation = comparison.loc[comparison["split"].eq("validation")]
-        published_runs = list(zip(validation["model"], validation["run_id"], strict=True))
-        expected_runs = [(run.model, run.run_id) for run in LOCKED_RUN_DEFINITIONS]
-        if sorted(published_runs) != expected_runs:
-            raise ValueError("Validation comparison differs from the locked model runs")
-        winners = validation.loc[validation["validation_winner"].eq(True), "model"].tolist()
-        if winners != [winner_model]:
-            raise ValueError("Validation winner differs from the locked model scores")
-        by_model = validation.set_index("model")
-        for row in raw_rows:
-            published = by_model.loc[row["defn"].model]
-            for column, field in (
-                ("mae_s", "validation_mae_s"),
-                ("rmse_s", "validation_rmse_s"),
-                ("r2", "validation_r2"),
+
+def load_model_specs(
+    repo_root: Path | str | None = None,
+    *,
+    models: Iterable[str] | None = None,
+    errors: dict[str, str] | None = None,
+) -> list[ModelRunSpec]:
+    """Load each locked run independently; M4 remains the published winner.
+
+    With errors supplied, quarantine invalid runs and return the valid ones.
+    Selection never runs again on a reduced set of models.
+    """
+    root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
+    selected = set(models) if models is not None else {d.model for d in LOCKED_RUN_DEFINITIONS}
+    specs = []
+    for defn in LOCKED_RUN_DEFINITIONS:
+        if defn.model not in selected:
+            continue
+        run_dir = root / "reports/models" / defn.model / defn.run_id
+        try:
+            meta = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
+            if meta["model"] != defn.model or meta["run_id"] != defn.run_id:
+                raise ValueError(f"Metadata mismatch: {run_dir}")
+            artifact = Path(meta["artifact_path"])
+            expected_path = Path("artifacts") / defn.model / defn.run_id / "pipeline.joblib"
+            if artifact != expected_path or not re.fullmatch(
+                r"[0-9a-f]{64}", meta["artifact_sha256"]
             ):
-                if not math.isclose(row[field], published[column], rel_tol=0, abs_tol=1e-12):
-                    raise ValueError(f"Validation metric {column} differs for {published.name}")
-                row[field] = float(published[column])
-        winner_model = winners[0]
-
-    specs: list[ModelRunSpec] = []
-    for row in raw_rows:
-        defn = row["defn"]
-        specs.append(
-            ModelRunSpec(
-                model=defn.model,
-                run_id=defn.run_id,
-                short_title=defn.short_title,
-                algorithm_label=defn.algorithm_label,
-                feature_group_summary=defn.feature_group_summary,
-                added_features_label=defn.added_features_label,
-                recovery_guide=defn.recovery_guide,
-                features_list=row["features_list"],
-                artifact_path=row["artifact_path"],
-                artifact_sha256=row["artifact_sha256"],
-                validation_mae_s=row["validation_mae_s"],
-                validation_rmse_s=row["validation_rmse_s"],
-                validation_r2=row["validation_r2"],
-                train_mae_s=row["train_mae_s"],
-                validation_example_row_id=row["validation_example_row_id"],
-                validation_example_pred_s=row["validation_example_pred_s"],
-                is_winner=(defn.model == winner_model),
+                raise ValueError(f"Invalid artifact path/checksum: {run_dir}")
+            scores = pd.read_csv(run_dir / "scores.csv").set_index("split")
+            if not scores.index.is_unique:
+                raise ValueError(f"Duplicate score split in {run_dir}")
+            val, train = scores.loc["validation"], scores.loc["train"]
+            comparison = pd.read_csv(root / "reports/models/comparison.csv")
+            published = comparison.loc[
+                comparison["split"].eq("validation") & comparison["model"].eq(defn.model)
+            ]
+            if len(published) != 1:
+                raise ValueError(f"Expected one published validation row for {defn.model}")
+            row = published.iloc[0]
+            if row.run_id != defn.run_id or row.validation_winner != (defn.model == "M4"):
+                raise ValueError(f"Locked run/winner mismatch: {defn.model}")
+            for col in ("mae_s", "rmse_s", "r2"):
+                if not math.isfinite(float(val[col])) or not math.isclose(
+                    float(val[col]), float(row[col]), rel_tol=0, abs_tol=1e-12
+                ):
+                    raise ValueError(f"Validation metric {col} differs for {defn.model}")
+            features = tuple(meta["features_list"])
+            if not features or len(set(features)) != len(features):
+                raise ValueError(f"Invalid features_list: {run_dir}")
+            example = meta.get("validation_example", {})
+            specs.append(
+                ModelRunSpec(
+                    model=defn.model,
+                    run_id=defn.run_id,
+                    short_title=defn.short_title,
+                    algorithm_label=defn.algorithm_label,
+                    feature_group_summary=defn.feature_group_summary,
+                    added_features_label=defn.added_features_label,
+                    recovery_guide=(
+                        "Nhận pipeline gốc và chạy uv run python -m scripts.restore_pipelines "
+                        "--source-dir <thu-muc-ban-giao>"
+                    ),
+                    features_list=features,
+                    artifact_path=artifact,
+                    artifact_sha256=meta["artifact_sha256"],
+                    validation_mae_s=float(row.mae_s),
+                    validation_rmse_s=float(row.rmse_s),
+                    validation_r2=float(row.r2),
+                    train_mae_s=float(train.mae_s),
+                    validation_example_row_id=str(example.get("row_id", "")),
+                    validation_example_pred_s=(
+                        float(example["y_pred_s"]) if "y_pred_s" in example else None
+                    ),
+                    is_winner=defn.model == "M4",
+                )
             )
-        )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logging.getLogger(__name__).exception("Invalid %s metadata at %s", defn.model, run_dir)
+            if errors is None:
+                raise
+            errors[defn.model] = f"{run_dir}: {type(exc).__name__}: {exc}"
     return specs
 
 
@@ -373,7 +457,7 @@ def load_verified_pipelines(
                     status="missing_artifact",
                     pipeline=None,
                     status_message=(
-                        f"Thiếu file pipeline tại {spec.artifact_path.as_posix()}. "
+                        f"{spec.model}/{spec.run_id}: thiếu file pipeline tại {artifact_file}. "
                         f"Hướng dẫn: {spec.recovery_guide}."
                     ),
                 )
@@ -382,9 +466,14 @@ def load_verified_pipelines(
 
         try:
             actual_hash = sha256_file(artifact_file)
-        except OSError:
+        except OSError as exc:
+            logging.getLogger(__name__).exception(
+                "Cannot read %s pipeline: %s", spec.model, artifact_file
+            )
             bundles.append(
-                LoadedModelBundle(spec, "load_error", None, "Không đọc được file pipeline.")
+                LoadedModelBundle(
+                    spec, "load_error", None, f"{spec.model}: không đọc được {artifact_file}: {exc}"
+                )
             )
             continue
         if actual_hash != spec.artifact_sha256:
@@ -397,7 +486,7 @@ def load_verified_pipelines(
                     status_message=(
                         f"SHA-256 của {spec.artifact_path.as_posix()} không khớp metadata "
                         f"(nhận {actual_hash[:12]}..., kỳ vọng {spec.artifact_sha256[:12]}...). "
-                        "Không nạp binary sai hash."
+                        f"Không nạp binary sai hash. {spec.model}: {spec.recovery_guide}."
                     ),
                 )
             )
@@ -406,6 +495,7 @@ def load_verified_pipelines(
         try:
             pipeline = joblib.load(artifact_file)
         except Exception as exc:  # noqa: BLE001 - report load failure cleanly per model
+            logging.getLogger(__name__).exception("Cannot load %s at %s", spec.model, artifact_file)
             bundles.append(
                 LoadedModelBundle(
                     spec=spec,
@@ -436,43 +526,41 @@ def load_form_options(repo_root: Path | str | None = None) -> dict[str, Any]:
     base_csv = root / "data" / "processed" / "base.csv"
     splits_csv = root / "data" / "processed" / "splits.csv"
 
-    if base_csv.is_file() and splits_csv.is_file():
-        base_df = pd.read_csv(
-            base_csv,
-            usecols=["row_id", "EventName", "Compound", "Driver", "Team"],
-            keep_default_na=False,
-            na_values=[""],
-        )
-        splits_df = pd.read_csv(
-            splits_csv,
-            usecols=["row_id", "split"],
-            keep_default_na=False,
-            na_values=[""],
-        )
-        merged = base_df.merge(splits_df, on="row_id", how="inner")
+    try:
+        from f1_lap_time.data_preparation import load_prepared_data
+
+        merged, _ = load_prepared_data(root)
         in_scope = merged[merged["split"].isin(["train", "validation"])]
         train_only = merged[merged["split"] == "train"]
-
-        options: dict[str, list[str]] = {}
-        train_categories: dict[str, frozenset[str]] = {}
+        options = {}
+        train_categories = {}
         for col in ("EventName", "Compound", "Driver", "Team"):
-            all_vals = sorted(in_scope[col].dropna().astype(str).unique().tolist())
-            train_vals = frozenset(train_only[col].dropna().astype(str).unique().tolist())
-            options[col] = all_vals
-            train_categories[col] = train_vals
-        return {"options": options, "train_categories": train_categories}
-
-    fallback_options = {
-        "EventName": list(DEFAULT_EVENT_OPTIONS),
-        "Compound": list(DEFAULT_COMPOUND_OPTIONS),
-        "Driver": list(DEFAULT_DRIVER_OPTIONS),
-        "Team": list(DEFAULT_TEAM_OPTIONS),
-    }
-    fallback_train = {
-        col: frozenset(vals) - TRAIN_UNSEEN_VALIDATION_LABELS.get(col, frozenset())
-        for col, vals in fallback_options.items()
-    }
-    return {"options": fallback_options, "train_categories": fallback_train}
+            options[col] = sorted(in_scope[col].dropna().astype(str).unique().tolist())
+            if not train_only.empty:
+                train_categories[col] = frozenset(train_only[col].dropna().astype(str))
+        return {
+            "options": options,
+            "train_categories": train_categories,
+            "status": "ready",
+            "tyre_domains": observed_tyre_domains(merged),
+            "error": None,
+        }
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logging.getLogger(__name__).exception(
+            "Cannot load form options: %s, %s", base_csv, splits_csv
+        )
+        return {
+            "options": {
+                "EventName": list(DEFAULT_EVENT_OPTIONS),
+                "Compound": list(DEFAULT_COMPOUND_OPTIONS),
+                "Driver": list(DEFAULT_DRIVER_OPTIONS),
+                "Team": list(DEFAULT_TEAM_OPTIONS),
+            },
+            "train_categories": {},
+            "status": "unavailable",
+            "tyre_domains": pd.DataFrame(),
+            "error": f"{type(exc).__name__}: {exc}",
+        }
 
 
 def map_prior_tyre_laps_to_tyre_life(prior_laps: float | None) -> float:
@@ -493,6 +581,8 @@ def map_prior_tyre_laps_to_tyre_life(prior_laps: float | None) -> float:
         raise ValueError(
             "Số vòng bộ lốp đã chạy trước vòng này không được âm (nhập >= 0 hoặc để trống)."
         )
+    if not val.is_integer():
+        raise ValueError("Tuổi lốp đầu vòng phải là số nguyên không âm hoặc để trống.")
     if val == 0.0:
         return 1.0
     return val + 1.0
@@ -529,19 +619,19 @@ def parse_and_validate_form_inputs(
         if lap_number is None or str(lap_number).strip() == "":
             raise ValueError("missing")
         parsed_lap = float(lap_number)
-        if not math.isfinite(parsed_lap) or parsed_lap < 1:
+        if not math.isfinite(parsed_lap) or parsed_lap < 1 or not parsed_lap.is_integer():
             raise ValueError("range")
     except (TypeError, ValueError):
-        errors["lap_number"] = "Số vòng (LapNumber) phải là số hữu hạn từ 1 trở lên."
+        errors["lap_number"] = "Số vòng (LapNumber) phải là số nguyên dương hữu hạn."
 
     parsed_stint = float("nan")
     if stint is not None and str(stint).strip():
         try:
             parsed_stint = float(stint)
-            if not math.isfinite(parsed_stint) or parsed_stint < 1:
+            if not math.isfinite(parsed_stint) or parsed_stint < 1 or not parsed_stint.is_integer():
                 raise ValueError("range")
         except (TypeError, ValueError):
-            errors["stint"] = "Số thứ tự stint (Stint) phải từ 1 trở lên hoặc để trống."
+            errors["stint"] = "Số thứ tự stint (Stint) phải là số nguyên dương hoặc để trống."
 
     if not isinstance(fresh_tyre, bool):
         errors["fresh_tyre"] = "Trạng thái lốp mới/đã dùng (FreshTyre) phải là True hoặc False."
@@ -562,6 +652,8 @@ def parse_and_validate_form_inputs(
             )
         else:
             try:
+                if not math.isfinite(prior_val):
+                    raise ValueError("Tuổi lốp đầu vòng phải là số hữu hạn hoặc để trống.")
                 mapped_tyre_life = map_prior_tyre_laps_to_tyre_life(prior_val)
                 prior_laps = prior_val
             except ValueError as err:
@@ -586,10 +678,10 @@ def parse_and_validate_form_inputs(
         )
         for col, val, label in checks:
             known = train_categories.get(col)
-            if known and val and val not in known:
+            if val and _category_status(val, known) == "unseen":
                 unseen_notes.append(
                     f"{label} '{val}' chưa xuất hiện trong tập train 2022–2023 "
-                    "(pipeline mã hóa category mới bằng toàn bộ số 0 theo handle_unknown='ignore')."
+                    "(cách encoder xử lý được kiểm tra theo từng pipeline khi dự đoán)."
                 )
 
     row_dict = {
@@ -625,6 +717,8 @@ def build_single_row_dataframe(row_dict: dict[str, Any]) -> pd.DataFrame:
 def predict_all_models(
     row_dict: dict[str, Any],
     bundles: list[LoadedModelBundle],
+    *,
+    warning_context: dict[str, Any] | None = None,
 ) -> list[ModelPredictionResult]:
     """Run direct pipeline.predict on each available model using its exact input columns."""
     row_df = build_single_row_dataframe(row_dict)
@@ -643,13 +737,16 @@ def predict_all_models(
             )
             continue
 
-        model_input = row_df[list(spec.features_list)]
         try:
+            model_input = row_df[list(spec.features_list)]
             raw_pred = bundle.pipeline.predict(model_input)
             pred_val = float(raw_pred[0])
             if not np.isfinite(pred_val):
                 raise ValueError(f"Non-finite prediction returned: {pred_val!r}")
         except Exception as exc:  # noqa: BLE001 - isolate failure per model
+            logging.getLogger(__name__).exception(
+                "Prediction failed for %s/%s", spec.model, spec.run_id
+            )
             results.append(
                 ModelPredictionResult(
                     spec=spec,
@@ -660,12 +757,28 @@ def predict_all_models(
             )
             continue
 
+        context = warning_context or {}
+        domain_checks = []
+        for split in ("train", "validation"):
+            domain_checks.extend(
+                check_tyre_domain(
+                    context.get("tyre_domains", pd.DataFrame()),
+                    row_dict.get("EventName"),
+                    row_dict.get("Compound"),
+                    [float(row_dict["TyreLife"]) - 1],
+                    split=split,
+                ).to_dict("records")
+            )
         results.append(
             ModelPredictionResult(
                 spec=spec,
                 status="ok",
                 y_pred_s=pred_val,
                 message="Dự đoán thành công.",
+                category_checks=category_warnings(
+                    row_dict, [bundle], context.get("train_categories")
+                ),
+                tyre_domain_checks=domain_checks,
             )
         )
 
@@ -698,7 +811,20 @@ def load_final_test_release(
     root: Path, winner: ModelRunSpec, laps: pd.DataFrame
 ) -> tuple[pd.DataFrame, FinalTestMetrics]:
     """Verify and join the published final pass to the F1-05 rows by row_id."""
+    if winner.model != "M4" or not winner.is_winner:
+        raise ValueError("Final test is reserved for the locked M4 run")
     report = root / "reports" / "models" / winner.model / winner.run_id
+    meta = json.loads((report / "metadata.json").read_text(encoding="utf-8"))
+    for path, expected in (
+        (root / meta["config_path"], meta["config_sha256"]),
+        (root / meta["model_config_path"], meta["model_config_sha256"]),
+        (root / "data/processed/base.csv", meta["processed_base_sha256"]),
+        (root / "data/processed/splits.csv", meta["processed_splits_sha256"]),
+    ):
+        if sha256_file(path) != expected:
+            raise ValueError(f"Final test input provenance differs from release: {path}")
+    if not laps["Year"].eq(2025).all() or not laps["split"].eq("test").all():
+        raise ValueError("Final test population differs from release")
     csv_path = report / "final_test_predictions.csv"
     summary = json.loads((report / "final_test_summary.json").read_text(encoding="utf-8"))
     release = {
@@ -760,11 +886,16 @@ def observed_tyre_trend(laps: pd.DataFrame, event: str, compound: str) -> pd.Dat
 
 
 def predict_tyre_trend(
-    row: dict[str, Any], bundles: list[LoadedModelBundle], ages: Iterable[int]
+    row: dict[str, Any],
+    bundles: list[LoadedModelBundle],
+    ages: Iterable[int],
+    *,
+    warning_context: dict[str, Any] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, ModelPredictionResult]]:
     """Vary only TyreLife, preserving the estimator-specific predict path."""
     points = []
     failures = {}
+    ages = list(ages)
     for age in ages:
         point = {"age": age}
         for result in predict_all_models(
@@ -776,4 +907,12 @@ def predict_tyre_trend(
             else:
                 point[model] = result.y_pred_s
         points.append(point)
-    return pd.DataFrame(points), failures
+    frame = pd.DataFrame(points)
+    domains = (warning_context or {}).get("tyre_domains", pd.DataFrame())
+    frame.attrs["tyre_domain_checks"] = {
+        split: check_tyre_domain(
+            domains, row.get("EventName"), row.get("Compound"), ages, split=split
+        ).to_dict("records")
+        for split in ("train", "validation")
+    }
+    return frame, failures

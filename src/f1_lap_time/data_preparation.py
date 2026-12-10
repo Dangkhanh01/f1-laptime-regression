@@ -483,6 +483,11 @@ def load_prepared_data(
 
     with meta_file.open("r", encoding="utf-8") as fp:
         meta = json.load(fp)
+    if not isinstance(meta, dict) or not isinstance(meta.get("processed_outputs"), dict):
+        raise ValueError(f"Invalid processed_outputs schema in {meta_file}")
+    for name in ("base_csv", "splits_csv"):
+        if not isinstance(meta["processed_outputs"].get(name, {}), dict):
+            raise ValueError(f"Invalid {name} metadata in {meta_file}")
 
     if verify_hashes:
         base_hash = sha256_file(base_file)
@@ -513,6 +518,18 @@ def load_prepared_data(
     base_df = pd.read_csv(base_file, dtype=BASE_DTYPES, keep_default_na=False, na_values=[""])
     splits_df = pd.read_csv(splits_file, dtype=SPLIT_DTYPES, keep_default_na=False, na_values=[""])
 
+    for frame, columns, name in (
+        (base_df, BASE_DTYPES, "base.csv"),
+        (splits_df, SPLIT_DTYPES, "splits.csv"),
+    ):
+        missing = set(columns) - set(frame.columns)
+        if missing:
+            raise ValueError(f"Missing columns in {name}: {sorted(missing)}")
+        if frame["row_id"].isna().any() or frame["row_id"].duplicated().any():
+            raise ValueError(f"row_id must be non-null and unique in {name}")
+    if "split" in base_df:
+        raise ValueError("split must come only from splits.csv")
+
     if base_df["row_id"].isna().any() or splits_df["row_id"].isna().any():
         raise ValueError("Null row_id in base.csv or splits.csv")
     merged = base_df.merge(splits_df, on="row_id", how="inner", validate="1:1")
@@ -520,6 +537,25 @@ def load_prepared_data(
         raise ValueError("row_id mismatch between base.csv and splits.csv")
     if not merged["split"].isin(["train", "validation", "test"]).all():
         raise ValueError("Unknown or missing split label in splits.csv")
+    for label, years in (("train", [2022, 2023]), ("validation", [2024]), ("test", [2025])):
+        if not merged.loc[merged["split"].eq(label), "Year"].isin(years).all():
+            raise ValueError(f"Invalid split assignments: Year differs from {label}")
+    for column in KEY_COLUMNS:
+        if merged[column].isna().any():
+            raise ValueError(f"Missing key values: {column}")
+    for column, minimum, optional in (
+        ("LapNumber", 1, False),
+        ("Stint", 1, True),
+        ("TyreLife", 1, True),
+        ("LapTimeSec", 0, False),
+    ):
+        values = merged[column].dropna() if optional else merged[column]
+        if not np.isfinite(values).all():
+            raise ValueError(f"Non-finite {column}")
+        if values.lt(minimum).any():
+            raise ValueError(f"Invalid numeric values: {column}")
+    if not merged["LapNumber"].mod(1).eq(0).all() or merged["LapTimeSec"].le(0).any():
+        raise ValueError("Invalid LapNumber or LapTimeSec")
 
     if split is not None:
         target_split = "test" if split == "final_test" else split

@@ -113,8 +113,8 @@ def _fit_synthetic_pipelines(tmp_path: Path) -> tuple[Path, list[Any]]:
 
     specs = load_model_specs(ROOT)
     (tmp_path / "configs").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "configs" / "experiment.json").write_text(
-        (ROOT / "configs" / "experiment.json").read_text("utf-8"), encoding="utf-8"
+    (tmp_path / "configs" / "experiment.json").write_bytes(
+        (ROOT / "configs" / "experiment.json").read_bytes()
     )
 
     for spec in specs:
@@ -135,6 +135,9 @@ def _fit_synthetic_pipelines(tmp_path: Path) -> tuple[Path, list[Any]]:
             (src_report_dir / "scores.csv").read_text("utf-8"), encoding="utf-8"
         )
 
+    (tmp_path / "reports/models/comparison.csv").write_bytes(
+        (ROOT / "reports/models/comparison.csv").read_bytes()
+    )
     return tmp_path, list(pipelines.values())
 
 
@@ -158,7 +161,6 @@ def test_load_model_specs_reads_locked_runs_and_marks_m4_winner() -> None:
         (0, 1.0),
         (0.0, 1.0),
         (4, 5.0),
-        (12.5, 13.5),
     ],
 )
 def test_map_prior_tyre_laps_valid(prior: float, expected: float) -> None:
@@ -172,6 +174,192 @@ def test_map_prior_tyre_laps_missing_and_invalid() -> None:
         map_prior_tyre_laps_to_tyre_life(-1)
     with pytest.raises(ValueError, match="hữu hạn"):
         map_prior_tyre_laps_to_tyre_life(float("inf"))
+
+
+@pytest.mark.parametrize("field", ["lap_number", "stint", "prior_tyre_laps_raw"])
+@pytest.mark.parametrize("value", ["3.5", "NaN", "inf", "-inf", "-1", "bad"])
+def test_form_rejects_invalid_integer_fields(field, value):
+    values = VALIDATION_SAMPLE_FORM_DEFAULTS.copy()
+    values["prior_tyre_laps_raw"] = values.pop("prior_tyre_laps")
+    values[field] = value
+    result = parse_and_validate_form_inputs(**values)
+    assert not result.ok
+    assert ("prior_tyre_laps" if field == "prior_tyre_laps_raw" else field) in result.errors
+
+
+@pytest.mark.parametrize("damage", ["missing", "schema", "duplicate", "unmatched", "split"])
+def test_options_fallback_does_not_invent_train_categories(demo_root, damage):
+    from f1_lap_time.demo import load_form_options
+
+    path = demo_root / "data/processed/splits.csv"
+    if damage == "missing":
+        path.unlink()
+    else:
+        frame = pd.read_csv(path)
+        if damage == "schema":
+            frame = frame.drop(columns="split")
+        elif damage == "duplicate":
+            frame = pd.concat([frame, frame.iloc[[0]]])
+        elif damage == "unmatched":
+            frame.loc[0, "row_id"] = "unknown"
+        else:
+            frame.loc[0, "split"] = "invalid"
+        frame.to_csv(path, index=False)
+        meta_path = path.with_name("metadata.json")
+        meta = json.loads(meta_path.read_text("utf-8"))
+        meta["processed_outputs"]["splits_csv"]["sha256"] = sha256_file(path)
+        meta_path.write_text(json.dumps(meta), "utf-8")
+    result = load_form_options(demo_root)
+    assert result["options"]["EventName"]
+    assert result["train_categories"] == {}
+    assert result["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("damage", ["missing", "schema", "unreadable"])
+def test_base_options_fail_closed(demo_root, monkeypatch, damage):
+    from f1_lap_time.demo import load_form_options
+
+    path = demo_root / "data/processed/base.csv"
+    if damage == "missing":
+        path.unlink()
+    elif damage == "schema":
+        path.write_text("row_id\na\n", "utf-8")
+        meta_path = path.with_name("metadata.json")
+        meta = json.loads(meta_path.read_text("utf-8"))
+        meta["processed_outputs"]["base_csv"]["sha256"] = sha256_file(path)
+        meta_path.write_text(json.dumps(meta), "utf-8")
+    else:
+
+        def denied(*args, **kwargs):
+            raise PermissionError("base.csv is unreadable")
+
+        monkeypatch.setattr(pd, "read_csv", denied)
+    result = load_form_options(demo_root)
+    assert result["status"] == "unavailable"
+    assert result["train_categories"] == {}
+    assert result["tyre_domains"].empty
+
+
+@pytest.mark.parametrize("model", ["M1", "M2", "M3", "M4"])
+def test_corrupt_metadata_is_quarantined_without_new_winner(demo_root, model):
+    next(demo_root.glob(f"reports/models/{model}/*/metadata.json")).write_text("{broken", "utf-8")
+    errors = {}
+    specs = load_model_specs(demo_root, errors=errors)
+    assert list(errors) == [model]
+    assert len(specs) == 3
+    assert [s.model for s in specs if s.is_winner] == ([] if model == "M4" else ["M4"])
+
+
+def test_blank_stint_and_tyre_keep_imputation_and_no_age_cap():
+    values = VALIDATION_SAMPLE_FORM_DEFAULTS.copy()
+    values.pop("prior_tyre_laps")
+    result = parse_and_validate_form_inputs(**{**values, "stint": "", "prior_tyre_laps_raw": " "})
+    assert result.ok
+    assert math.isnan(result.row_dict["Stint"]) and math.isnan(result.row_dict["TyreLife"])
+    result = parse_and_validate_form_inputs(**values, prior_tyre_laps_raw="10000")
+    assert result.ok and result.row_dict["TyreLife"] == 10001
+
+
+def test_release_rejects_modified_config_and_unpublished_data(demo_root):
+    from f1_lap_time.data_preparation import load_prepared_data
+    from f1_lap_time.demo import load_final_test_release
+
+    winner = load_model_specs(demo_root, models=["M4"])[0]
+    laps, _ = load_prepared_data(demo_root, split="test")
+    path = demo_root / "configs/experiment.json"
+    path.write_text("{}", "utf-8")
+    with pytest.raises(ValueError, match="provenance"):
+        load_final_test_release(demo_root, winner, laps)
+
+
+def test_missing_m1_metadata_does_not_block_2025(demo_root):
+    next(demo_root.glob("reports/models/M1/*/metadata.json")).unlink()
+    app = _app()
+    assert not app.exception
+    assert app.metric[0].value == "92,000 s"
+    app.radio(key="season").set_value(2024).run()
+    app.button(key="predict").click().run()
+    assert not app.exception
+    assert any("M1" in message.value for message in app.warning)
+    assert len(app.metric) == 3
+
+
+@pytest.mark.parametrize("file", ["base.csv", "splits.csv"])
+def test_broken_data_does_not_crash_app(demo_root, file):
+    (demo_root / "data/processed" / file).write_text("broken\nvalue\n", "utf-8")
+    app = _app()
+    assert not app.exception
+    assert not app.metric
+    app.radio(key="season").set_value(2024).run()
+    assert not app.exception
+
+
+@pytest.mark.parametrize("contents", ["{broken", "[]", '{"processed_outputs": null}'])
+def test_processed_metadata_damage_does_not_crash_app(demo_root, contents):
+    (demo_root / "data/processed/metadata.json").write_text(contents, "utf-8")
+    app = _app()
+    assert not app.exception and not app.metric
+    app.radio(key="season").set_value(2024).run()
+    assert not app.exception
+
+
+def test_changed_release_is_reverified_on_rerun(demo_root):
+    app = _app()
+    assert app.metric
+    path = next(demo_root.glob("reports/models/M4/*/final_test_predictions.csv"))
+    path.write_text("broken\n", "utf-8")
+    app.run()
+    assert not app.exception and not app.metric
+    assert any("Chưa xác minh" in warning.value for warning in app.warning)
+
+
+def test_tyre_domains_separate_train_validation_and_never_use_test():
+    from f1_lap_time.demo import check_tyre_domain, observed_tyre_domains
+
+    data = pd.DataFrame(
+        {
+            "EventName": ["A"] * 5,
+            "Compound": ["SOFT"] * 5,
+            "TyreLife": [1, 5, None, 11, 101],
+            "split": ["train", "train", "train", "validation", "test"],
+        }
+    )
+    domains = observed_tyre_domains(data)
+    train = check_tyre_domain(domains, "A", "SOFT", [0, 4, 5, None], split="train")
+    assert train["status"].tolist() == ["inside", "inside", "outside", "insufficient_data"]
+    assert train["n_samples"].tolist() == [2] * 4
+    assert (
+        check_tyre_domain(domains, "A", "SOFT", [10], split="validation").iloc[0].status == "inside"
+    )
+    assert (
+        check_tyre_domain(domains, "B", "SOFT", [1], split="train").iloc[0].status
+        == "insufficient_data"
+    )
+    assert set(domains["split"]) == {"train", "validation"}
+
+
+def test_category_warnings_use_fitted_encoders_and_model_features(tmp_path):
+    from f1_lap_time.demo import category_warnings
+
+    root, _ = _fit_synthetic_pipelines(tmp_path)
+    bundles = load_verified_pipelines(root)
+    row = {"EventName": "New GP", "Compound": "NEW", "Driver": "NEW", "Team": "NEW"}
+    checks = category_warnings(row, bundles)
+    unseen = [c for c in checks if c.status == "unseen"]
+    assert len(unseen) == 11  # M1: 1, M2: 2, M3/M4: 4 each
+    assert all(c.value == row[c.field] and c.handling == "all_zero" for c in unseen)
+    assert {c.model for c in unseen if c.field == "Driver"} == {"M3", "M4"}
+    missing = category_warnings(
+        row, [LoadedModelBundle(bundles[0].spec, "missing_artifact", None, "missing")]
+    )
+    assert missing[0].status == "insufficient_data"
+    assert "không đủ dữ liệu" in missing[0].message
+    train_fallback = category_warnings(
+        row,
+        [LoadedModelBundle(bundles[0].spec, "missing_artifact", None, "missing")],
+        {"EventName": frozenset({"Old GP"})},
+    )
+    assert train_fallback[0].status == "unseen" and train_fallback[0].handling == "unknown"
 
 
 def test_parse_and_validate_form_inputs_cases() -> None:
@@ -430,6 +618,14 @@ def demo_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (processed / "metadata.json").write_text(json.dumps({"processed_outputs": outputs}), "utf-8")
     winner = next(spec for spec in load_model_specs(root) if spec.is_winner)
     release = root / "reports/models" / winner.model / winner.run_id
+    meta_path = release / "metadata.json"
+    meta = json.loads(meta_path.read_text("utf-8"))
+    meta["processed_base_sha256"] = outputs["base_csv"]["sha256"]
+    meta["processed_splits_sha256"] = outputs["splits_csv"]["sha256"]
+    model_config = root / meta["model_config_path"]
+    model_config.parent.mkdir(parents=True, exist_ok=True)
+    model_config.write_bytes((ROOT / meta["model_config_path"]).read_bytes())
+    meta_path.write_text(json.dumps(meta), "utf-8")
     csv_path = release / "final_test_predictions.csv"
     pd.DataFrame(
         {

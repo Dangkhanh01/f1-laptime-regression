@@ -75,28 +75,25 @@ button:focus-visible, a:focus-visible, input:focus-visible,
 """
 
 
-@st.cache_data(show_spinner="Đang đọc dữ liệu vòng đua F1-05…")
 def prepared_laps(root: Path) -> pd.DataFrame:
     frame, _ = load_prepared_data(root)
     return frame.loc[frame["split"].isin(["validation", "test"])]
 
 
-@st.cache_data(show_spinner="Đang kiểm tra kết quả final test F1-06…")
 def published_laps(root: Path, winner: ModelRunSpec, _frame: pd.DataFrame):
     return load_final_test_release(root, winner, _frame)
 
 
-@st.cache_data(show_spinner=False)
 def editor_options(root: Path):
     return load_form_options(root)
 
 
-@st.cache_resource(show_spinner=False)
-def model_specs(root: Path):
-    return load_model_specs(root)
+def model_specs(root: Path, season: int):
+    errors = {}
+    specs = load_model_specs(root, models=["M4"] if season == 2025 else None, errors=errors)
+    return specs, errors
 
 
-@st.cache_resource(show_spinner=False)
 def verified_model(root: Path, artifacts: Path, spec: ModelRunSpec, modified: int | None):
     return load_verified_pipelines(root, artifacts_root=artifacts, specs=[spec])[0]
 
@@ -221,7 +218,7 @@ def render_final_metrics(metrics: FinalTestMetrics) -> None:
     st.caption("Nguồn số liệu: lần đánh giá cuối đã công bố trong F1-06.")
 
 
-def render_editor(options: dict, hypothetical: bool):
+def render_editor(options: dict, hypothetical: bool, train_categories: dict | None = None):
     st.subheader("Vòng giả định" if hypothetical else "Đầu vào của vòng thật")
     values = {}
     slots = {}
@@ -264,7 +261,7 @@ def render_editor(options: dict, hypothetical: bool):
         values[field] = value
         slots[field] = col.empty()
     values["prior_tyre_laps_raw"] = values.pop("prior_tyre_laps")
-    validation = parse_and_validate_form_inputs(**values)
+    validation = parse_and_validate_form_inputs(**values, train_categories=train_categories)
     for field, error in validation.errors.items():
         slots[field].error(error)
     return validation
@@ -279,6 +276,7 @@ def render_model_warnings(results: list[ModelPredictionResult]) -> None:
     }
     for result in results:
         if result.y_pred_s is None:
+            LOG.warning("%s: %s", result.spec.model, result.message)
             st.warning(f"{result.spec.model} · {reasons[result.status]}")
     if any(
         result.status in {"missing_artifact", "hash_mismatch", "load_error"} for result in results
@@ -443,13 +441,14 @@ def main() -> None:
     )
     root = Path(os.environ.get("F1_APP_REPO_ROOT", ROOT))
     artifacts = Path(os.environ.get("F1_APP_ARTIFACTS_ROOT", root))
-    try:
-        specs = model_specs(root)
-        winner = next(spec for spec in specs if spec.is_winner)
-    except (OSError, ValueError, KeyError, StopIteration):
-        LOG.exception("Cannot read F1-06 model manifests")
-        st.error("Không đọc được bảng mô hình F1-06. Hãy kiểm tra reports/models theo README.")
-        return
+    specs, manifest_errors = model_specs(root, season)
+    for model, error in manifest_errors.items():
+        LOG.error("Cannot read %s manifest: %s", model, error)
+        st.warning(f"{model} · Không đọc được metadata F1-06. Kiểm tra reports/models theo README.")
+    winner = next((spec for spec in specs if spec.is_winner), None)
+    if st.session_state.get("model_signature") != tuple(specs):
+        clear_result()
+        st.session_state.model_signature = tuple(specs)
     try:
         all_laps = prepared_laps(root)
     except (OSError, ValueError, KeyError):
@@ -462,8 +461,11 @@ def main() -> None:
     metrics = None
     if season == 2025:
         try:
+            if winner is None:
+                raise ValueError("Locked M4 metadata unavailable")
             frame, metrics = published_laps(root, winner, frame)
         except FileNotFoundError:
+            LOG.exception("Missing published final-test file")
             st.warning("Kết quả final test 2025 đang chờ bàn giao. Bạn có thể xem mùa 2024.")
         except (OSError, ValueError, KeyError, TypeError):
             LOG.exception("Cannot verify the published F1-06 final test")
@@ -496,19 +498,23 @@ def main() -> None:
             render_final_metrics(metrics)
 
     st.divider()
-    options = editor_options(root)["options"]
-    validation = render_editor(options, st.session_state.hypothetical)
+    context = editor_options(root)
+    validation = render_editor(
+        context["options"], st.session_state.hypothetical, context["train_categories"]
+    )
     if not real or season == 2024:
         if st.button("Dự đoán", key="predict", type="primary", disabled=not validation.ok):
             with st.spinner("Đang chạy pipeline…", show_time=True):
-                selected = tuple(specs) if season == 2024 else (winner,)
+                selected = tuple(specs) if season == 2024 else (() if winner is None else (winner,))
                 bundles = [
                     verified_model(
                         root, artifacts, spec, artifact_modified(artifacts / spec.artifact_path)
                     )
                     for spec in selected
                 ]
-                st.session_state.predictions = predict_all_models(validation.row_dict, bundles)
+                st.session_state.predictions = predict_all_models(
+                    validation.row_dict, bundles, warning_context=context
+                )
                 if season == 2024:
                     max_age = (
                         max(30, int(frame["TyreLife"].max() - 1))
@@ -516,7 +522,10 @@ def main() -> None:
                         else 30
                     )
                     st.session_state.trend = predict_tyre_trend(
-                        validation.row_dict, bundles, range(max_age + 1)
+                        validation.row_dict,
+                        bundles,
+                        range(max_age + 1),
+                        warning_context=context,
                     )
 
     actual = None
@@ -531,7 +540,7 @@ def main() -> None:
 
     if season == 2024:
         st.subheader("MAE trên tập validation 2024")
-        for col, spec in zip(st.columns(4), specs, strict=True):
+        for col, spec in zip(st.columns(4), specs, strict=False):
             label = f"{spec.model} · Thắng F1-06" if spec.is_winner else spec.model
             col.markdown(f"**{label}**  \n{number(spec.validation_mae_s, 6)} s")
         st.divider()

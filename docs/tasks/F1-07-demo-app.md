@@ -70,8 +70,10 @@ thế nào khi giữ các đầu vào khác cố định.
    uv run --locked python -m scripts.final_evaluation
    ```
 
-   Lệnh đầu tiên đồng bộ môi trường. Hai lệnh sau khôi phục bốn pipeline đúng
-   SHA-256 và kiểm tra vòng mẫu trên máy làm app. Danh lấy bốn `run_id`, MAE
+   Lệnh đầu tiên đồng bộ môi trường. Lệnh restore mặc định chỉ kiểm tra file đã có;
+   nếu thiếu, nhận binary gốc qua `--source-dir` theo README. Tái huấn luyện (`--rebuild`)
+   không thay thế xác minh SHA-256. Chỉ chạy final_evaluation khi đủ bốn pipeline;
+   không dùng `--record`, không ghi đè bộ kết quả đã công bố. Danh lấy bốn `run_id`, MAE
    validation và cờ model thắng từ [bảng so sánh](../../reports/models/comparison.csv).
    Dùng CSV và JSON 2025 đã chấm trong [kết quả F1-06](F1-06-models-evaluation.md).
    Khi một pipeline lỗi trong app, nêu tên mô hình và vẫn cho
@@ -91,3 +93,22 @@ thế nào khi giữ các đầu vào khác cố định.
    [F1-09 · Video](F1-09-demo-video.md), gửi ảnh giao diện trong `reports/demo/`
    cùng nguồn số liệu cho Khang viết [F1-08 · Báo cáo](F1-08-report-outline.md).
    PR hoàn tất phần app ghi `Closes #6`.
+
+Logic chịu lỗi: CSV thiếu/hỏng/sai schema hoặc khóa/split không hợp lệ chuyển sang
+lựa chọn form tĩnh, không tạo vòng thật hay danh mục train giả. Metadata lỗi được cô
+lập theo model; mùa 2025 chỉ cần metadata run M4 đã khóa và bộ dữ liệu/kết quả xác minh
+được. File được kiểm tra lại khi rerun để tránh cache giữ kết quả xác minh cũ.
+
+LapNumber là số nguyên dương; Stint để trống hoặc nguyên dương; tuổi lốp đầu vòng để
+trống hoặc nguyên không âm. Chuỗi NaN/inf/-inf bị từ chối. Ô trống giữ imputation;
+tuổi lốp hợp lệ được cộng 1 đúng một lần trước khi truyền vào pipeline.
+
+API cảnh báo chưa đổi biểu đồ: `ModelPredictionResult.category_checks` và `unseen_notes`
+ghi trường/giá trị/model/cách encoder xử lý, ưu tiên `categories_` đã fit rồi mới dùng
+`train_categories` từ train 2022–2023. `insufficient_data` nghĩa là không đủ dữ liệu để
+kiểm tra, không khẳng định nhãn đã gặp. `observed_tyre_domains()` trả min/max tuổi lốp
+đầu vòng theo split × EventName × Compound kèm số mẫu; chỉ dùng train và validation.
+`tyre_domain_checks` ở dự đoán và `DataFrame.attrs["tyre_domain_checks"]` ở điểm quét
+trả `inside`/`outside`/`insufficient_data` riêng cho miền train và tham chiếu 2024.
+Khoảng min/max không bảo đảm mọi tuổi ở giữa đều đã xuất hiện; không đặt giới hạn cứng
+hoặc dùng final test để xác định miền cảnh báo.
