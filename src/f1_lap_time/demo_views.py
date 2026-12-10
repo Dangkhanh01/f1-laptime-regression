@@ -510,18 +510,15 @@ def exploration_view(laps, row, bundles, context, kind):
             show_failures(failures)
             checks_view(checks)
             if not data.empty:
-                base_pair = alt.Chart(data).encode(
-                    x=alt.X("delta_s:Q", title="Dự đoán B − A (s)"),
-                    y=alt.Y("model:N", title="Mô hình", sort=MODELS),
-                )
-                stems_pair = base_pair.mark_rule(strokeWidth=3, opacity=0.7).encode(
-                    x=alt.XDatum(0),
-                    x2="delta_s:Q",
-                    color=model_color(),
-                )
-                chart = base_pair.mark_point(filled=True, size=140).encode(
-                    color=model_color(),
-                    tooltip=["model", "prediction_A_s", "prediction_B_s", "delta_s"],
+                chart = (
+                    alt.Chart(data)
+                    .mark_point(filled=True, size=140)
+                    .encode(
+                        x=alt.X("delta_s:Q", title="Dự đoán B − A (s)"),
+                        y=alt.Y("model:N", title="Mô hình", sort=MODELS),
+                        color=model_color(),
+                        tooltip=["model", "prediction_A_s", "prediction_B_s", "delta_s"],
+                    )
                 )
                 zero = (
                     alt.Chart(pd.DataFrame({"zero": [0]}))
@@ -529,7 +526,7 @@ def exploration_view(laps, row, bundles, context, kind):
                     .encode(x="zero:Q")
                 )
                 st.altair_chart(
-                    (zero + stems_pair + chart).properties(
+                    (zero + chart).properties(
                         height=220, title="Chênh lệch dự đoán giữa hai tay đua (B − A)"
                     ),
                     width="stretch",
@@ -576,7 +573,7 @@ def exploration_view(laps, row, bundles, context, kind):
             checks_view(checks)
             if not data.empty:
                 long = data.melt(
-                    id_vars=["LapNumber", "delta_s", "prediction_A_s", "prediction_B_s"],
+                    id_vars=["LapNumber"],
                     value_vars=["prediction_A_s", "prediction_B_s"],
                     var_name="compound",
                     value_name="seconds",

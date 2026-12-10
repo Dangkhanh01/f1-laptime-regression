@@ -10,6 +10,7 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -1006,6 +1007,14 @@ def test_real_reports_render_and_final_analysis_handles_all_21782_laps(monkeypat
 
 
 def test_exploration_views_render_successful_pipeline_charts(demo_root):
+    def plotted_rows(app, mark_type):
+        (chart,) = app.get("vega_lite_chart")
+        spec = json.loads(chart.proto.spec)
+        layer = next(layer for layer in spec["layer"] if layer["mark"]["type"] == mark_type)
+        dataset_name = layer["data"]["name"]
+        dataset = next(entry for entry in chart.proto.datasets if entry.name == dataset_name)
+        return pa.ipc.open_stream(dataset.data.data).read_all().to_pandas()
+
     # UI fixture only: add a second observed compound in memory without changing release files.
     script = f"""
 import pandas as pd
@@ -1027,6 +1036,14 @@ exploration_view(laps, row, load_verified_pipelines(root), load_form_options(roo
         assert len(app.dataframe) == 1
         points = app.dataframe[0].value
         assert {"prediction_A_s", "prediction_B_s", "delta_s"}.issubset(points.columns)
+        lines = plotted_rows(app, "line").pivot(
+            index="LapNumber", columns="compound", values="seconds"
+        )
+        for selector, prediction in [(1, "prediction_A_s"), (2, "prediction_B_s")]:
+            expected = points.set_index("LapNumber")[prediction]
+            pd.testing.assert_series_equal(
+                lines[app.selectbox[selector].value], expected, check_names=False
+            )
         assert points.delta_s.to_numpy() == pytest.approx(
             np.repeat(points.delta_s.iloc[0], len(points)), abs=1e-12
         )
@@ -1036,6 +1053,9 @@ exploration_view(laps, row, load_verified_pipelines(root), load_form_options(roo
     app.button[0].click().run()
     assert not app.exception
     points = app.dataframe[0].value.set_index("model")
+    dots = plotted_rows(app, "point").set_index("model")
+    assert set(dots.index) == {"M1", "M2", "M3", "M4"}
+    pd.testing.assert_series_equal(dots.delta_s, points.delta_s)
     assert points.loc[["M1", "M2"], "delta_s"].to_numpy() == pytest.approx([0, 0], abs=1e-12)
 
 
