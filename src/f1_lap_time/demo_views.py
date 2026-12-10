@@ -180,31 +180,18 @@ def event_view(root, specs):
     spec = next(s for s in specs if s.model == name)
     try:
         frame = event_table(root, spec)
-        metric = st.radio(
-            "Sai số theo chặng",
-            ["mae_s", "mean_error_s"],
-            horizontal=True,
-            format_func=lambda m: "MAE (s)" if m == "mae_s" else "Sai số trung bình có dấu (s)",
+        base = alt.Chart(frame).encode(
+            y=alt.Y(
+                "EventName:N", title="Grand Prix", sort=alt.SortField("mae_s", order="descending")
+            ),
+            color=alt.value(COLORS[MODELS.index(name)]),
         )
-        base = alt.Chart(frame)
-        if metric == "mean_error_s":
-            point_color = alt.condition(
-                alt.datum.mean_error_s < 0, alt.value("#059669"), alt.value("#E11D48")
-            )
-        else:
-            point_color = alt.value(COLORS[MODELS.index(name)])
         stems = base.mark_rule(strokeWidth=2, opacity=0.45).encode(
-            x=alt.value(0) if metric == "mae_s" else alt.XDatum(0),
-            x2=f"{metric}:Q",
-            y=alt.Y("EventName:N", title="Grand Prix", sort="-x"),
-            color=point_color,
+            x=alt.XDatum(0),
+            x2="mae_s:Q",
         )
         dots = base.mark_point(filled=True, size=95).encode(
-            x=alt.X(
-                f"{metric}:Q", title="MAE (s)" if metric == "mae_s" else "Dự đoán − thực tế (s)"
-            ),
-            y=alt.Y("EventName:N", title="Grand Prix", sort="-x"),
-            color=point_color,
+            x=alt.X("mae_s:Q", title="MAE (s)"),
             shape=alt.Shape("train_status:N", title="Chặng trong train"),
             tooltip=["EventName", "mae_s", "mean_error_s", "n_laps", "train_status", "run_id"],
         )
@@ -213,15 +200,23 @@ def event_view(root, specs):
             .mark_rule(strokeDash=[4, 3], color="#64748B")
             .encode(x="zero:Q")
         )
-        chart_title = (
-            f"{name} · Sai số tuyệt đối trung bình (MAE) theo chặng"
-            if metric == "mae_s"
-            else f"{name} · Độ lệch trung bình có dấu (xanh: nhanh hơn, đỏ: chậm hơn)"
-        )
+        chart_title = f"{name} · Sai số tuyệt đối trung bình (MAE) theo chặng"
         st.altair_chart(
             (zero + stems + dots).properties(height=580, title=chart_title), width="stretch"
         )
-        table(frame)
+        table(
+            frame[["EventName", "mae_s", "mean_error_s", "n_laps", "train_status", "run_id"]]
+            .sort_values("mae_s", ascending=False)
+            .rename(
+                columns={
+                    "EventName": "Chặng",
+                    "mae_s": "MAE (s)",
+                    "mean_error_s": "Sai số trung bình có dấu (s)",
+                    "n_laps": "Số vòng",
+                    "train_status": "Trạng thái trong tập train",
+                }
+            )
+        )
         st.write(
             "error = dự đoán − thực tế: âm là dự đoán nhanh hơn; dương là chậm hơn. "
             "Nhãn hình dạng phân biệt chặng đã gặp/chưa gặp trong train 2022–2023."
@@ -420,7 +415,7 @@ def coefficient_view(root, specs):
         )
         st.altair_chart(
             (zero_coef + bars_coef).properties(
-                height=210, title="Mức thay đổi thời gian vòng trên mỗi đơn vị biến"
+                height=210, title="Mức thay đổi thời gian vòng dự đoán khi tăng một đơn vị đầu vào"
             ),
             width="stretch",
         )
