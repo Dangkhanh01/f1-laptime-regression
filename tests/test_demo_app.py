@@ -769,3 +769,308 @@ def test_tyre_charts_match_filtered_rows_and_shared_prediction_tooltip(demo_root
         "M3",
         "M4",
     ]
+
+
+def test_release_join_uses_row_id_and_rejects_bad_keys(demo_root):
+    from f1_lap_time.data_preparation import load_prepared_data
+    from f1_lap_time.demo import load_final_test_release
+
+    laps, _ = load_prepared_data(demo_root, split="test")
+    winner = load_model_specs(demo_root, models=["M4"])[0]
+    joined, _ = load_final_test_release(demo_root, winner, laps.iloc[::-1])
+    assert joined.loc["2025_Bahrain_Grand_Prix_R_VER_2", "y_pred"] == 92
+    assert joined.loc["2025_Bahrain_Grand_Prix_R_VER_3", "y_pred"] == 99
+    for broken in [
+        pd.concat([laps.iloc[[0]], laps.iloc[[0]]]),
+        laps.assign(row_id=["bad", "other"]),
+        laps.assign(LapTimeSec=0),
+    ]:
+        with pytest.raises(ValueError):
+            load_final_test_release(demo_root, winner, broken)
+
+
+def test_filtered_metrics_and_residuals_are_full_precision():
+    from f1_lap_time.demo_analysis import filtered_final
+
+    data = pd.DataFrame(
+        {
+            "EventName": ["A", "A", "B"],
+            "LapTimeSec": [90.0, 90.0, 90.0],
+            "y_pred": [88.0, 93.000001, 200.0],
+        }
+    )
+    frame, metrics = filtered_final(data, "A")
+    assert frame.residual_s.tolist() == pytest.approx([-2, 3.000001])
+    assert metrics == pytest.approx({"n_laps": 2, "median_s": 2.5000005, "p90_s": 2.9000009})
+    empty, missing = filtered_final(data, "missing")
+    assert empty.empty and missing["median_s"] is None and missing["p90_s"] is None
+
+
+def test_official_report_tables_and_coefficient_units(tmp_path):
+    import shutil
+
+    from f1_lap_time.demo_analysis import (
+        alpha_reports,
+        category_contrast,
+        coefficient_tables,
+        comparison_table,
+        event_comparison,
+        event_table,
+    )
+
+    specs = load_model_specs(ROOT)
+    table, errors = comparison_table(ROOT, specs)
+    assert not errors and len(table) == 8
+    assert set(table.split) == {"train", "validation"}
+    numeric, categorical = coefficient_tables(ROOT, specs[-1])
+    lap = numeric.set_index("feature").loc["LapNumber"]
+    assert lap.seconds_per_unit == pytest.approx(-0.45789006741086585 / 18.10840868213811)
+    assert category_contrast(categorical, "Compound", "SOFT", "HARD") == pytest.approx(
+        -category_contrast(categorical, "Compound", "HARD", "SOFT")
+    )
+    events = event_table(ROOT, specs[-1])
+    assert set(events.train_status) == {"Đã gặp trong train", "Chưa gặp trong train"}
+    contrast = event_comparison(ROOT, specs[-1], specs[-2])
+    assert contrast.scope.eq("event").all()
+    sweep, summary = alpha_reports(ROOT, specs[-1])
+    assert len(sweep) == 8 and sweep.loc[sweep.selected, "alpha"].tolist() == [10.0]
+    shutil.copytree(ROOT / "reports/models/M4", tmp_path / "reports/models/M4")
+    path = tmp_path / "reports/models/M4/alpha_sweep.csv"
+    data = pd.read_csv(path)
+    pd.concat([data, data.iloc[[0]].assign(run_id="old-run", val_mae_s=0.0)]).to_csv(
+        path, index=False
+    )
+    official, _ = alpha_reports(tmp_path, specs[-1])
+    assert len(official) == len(summary["candidates"]) and "old-run" not in official.run_id.tolist()
+    coef_path = tmp_path / "reports/models/M4" / specs[-1].run_id / "scaler_statistics.csv"
+    scales = pd.read_csv(coef_path)
+    scales.loc[0, "train_std"] = 0
+    scales.to_csv(coef_path, index=False)
+    with pytest.raises(ValueError, match="scale"):
+        coefficient_tables(tmp_path, specs[-1])
+
+
+def test_pair_and_compound_sweeps_use_actual_pipelines(demo_root):
+    from f1_lap_time.data_preparation import load_prepared_data
+    from f1_lap_time.demo import load_form_options
+    from f1_lap_time.demo_analysis import driver_pairs, lap_compound_sweep, predict_contrast
+
+    laps, _ = load_prepared_data(demo_root, split="validation")
+    pairs = driver_pairs(laps, "Bahrain Grand Prix")
+    assert pairs == [("HAM", "Red Bull Racing"), ("VER", "Red Bull Racing")]
+    bundles = load_verified_pipelines(demo_root)
+    context = load_form_options(demo_root)
+    row = laps.iloc[0].to_dict()
+    points, failed, _ = predict_contrast(
+        row, bundles, {"Driver": "VER"}, {"Driver": "HAM"}, context
+    )
+    assert not failed
+    assert points.set_index("model").loc[["M1", "M2"], "delta_s"].to_numpy() == pytest.approx(
+        [0, 0], abs=1e-12
+    )
+    for point in points.itertuples():
+        assert point.delta_s == point.prediction_B_s - point.prediction_A_s
+    data, failed, _ = lap_compound_sweep(row, bundles, ("SOFT", "HARD"), [2, 15, 30], context)
+    assert not failed
+    assert np.max(np.abs(data.loc[data.model.eq("M1"), "delta_s"])) < 1e-12
+    for model in ["M2", "M3", "M4"]:
+        values = data.loc[data.model.eq(model), "delta_s"].to_numpy()
+        assert values == pytest.approx(np.repeat(values[0], 3), abs=1e-12)
+
+
+def test_age_sweep_uses_pair_and_current_input_without_test():
+    from f1_lap_time.demo import observed_tyre_domains
+    from f1_lap_time.demo_analysis import sweep_ages
+
+    laps = pd.DataFrame(
+        {
+            "split": ["train", "validation", "test", "train"],
+            "EventName": ["A", "A", "A", "B"],
+            "Compound": ["SOFT"] * 4,
+            "TyreLife": [6, 9, 1001, 2001],
+        }
+    )
+    row = {"EventName": "A", "Compound": "SOFT", "TyreLife": 21}
+    ages = sweep_ages(row, observed_tyre_domains(laps))
+    assert 20 in ages and max(ages) == 23
+    row["TyreLife"] = float("nan")
+    assert max(sweep_ages(row, observed_tyre_domains(laps))) == 11
+
+
+def test_app_warnings_are_visible_and_do_not_block_prediction(demo_root):
+    app = _app()
+    app.radio(key="season").set_value(2024).run()
+    # No train rows in this fixture: distinguish unknown coverage from a seen label.
+    assert any("không đủ dữ liệu train" in w.value for w in app.warning)
+    app.text_input(key="input_prior_tyre_laps").set_value("100").run()
+    assert any("ngoại suy" in w.value for w in app.warning)
+    # AppTest does not yet model accept_new_options; add the typed option to its widget state.
+    app.selectbox(key="input_driver").options.append("NEW_DRIVER")
+    app.selectbox(key="input_driver").select("NEW_DRIVER").run()
+    app.button(key="predict").click().run()
+    assert not app.exception and len(app.metric) == 4
+    assert any("handle_unknown='ignore'" in w.value for w in app.warning)
+    app.text_input(key="input_prior_tyre_laps").set_value("").run()
+    assert not app.metric
+    assert any("không đủ dữ liệu để kiểm tra đầu vào" in w.value for w in app.warning)
+
+
+def test_app_analysis_sections_handle_missing_reports(demo_root):
+    app = _app()
+    app.checkbox(key="final_analysis").check().run()
+    assert not app.exception
+    assert any(item.label == "P90 |error| sau lọc (s)" for item in app.metric)
+    app.radio(key="season").set_value(2024).run()
+    for section in [
+        "So sánh M1–M4",
+        "Sai số theo chặng",
+        "Hệ số M4 và α",
+        "Hai tay đua",
+        "LapNumber × Compound",
+    ]:
+        app.selectbox(key="analysis_section").select(section).run()
+        assert not app.exception, section
+    app.selectbox(key="analysis_section").select("Hai tay đua").run()
+    app.button[-1].click().run()
+    assert not app.exception
+
+
+def test_encoder_rejection_keeps_category_explanation(demo_root):
+    bundles = load_verified_pipelines(demo_root)
+    m4 = bundles[-1]
+    encoder = (
+        m4.pipeline.named_steps["preprocess"]
+        .named_transformers_["categorical"]
+        .named_steps["onehotencoder"]
+    )
+    encoder.handle_unknown = "error"
+    values = VALIDATION_SAMPLE_FORM_DEFAULTS.copy()
+    values["prior_tyre_laps_raw"] = values.pop("prior_tyre_laps")
+    values["driver"] = "NEW_DRIVER"
+    row = parse_and_validate_form_inputs(**values).row_dict
+    result = predict_all_models(row, [m4])[0]
+    assert result.status == "predict_error"
+    check = next(c for c in result.category_checks if c.field == "Driver")
+    assert check.status == "unseen" and check.handling == "error"
+    assert "toàn bộ số 0" not in check.message
+
+
+def test_preliminary_unseen_warning_yields_to_fitted_encoder(demo_root):
+    # Move the alternate event to train: its labels are a deliberately incomplete fallback.
+    path = demo_root / "data/processed/splits.csv"
+    data = pd.read_csv(path)
+    mask = data.row_id.str.contains("Abu_Dhabi")
+    data.loc[mask, "split"] = "train"
+    data.loc[mask, "row_id"] = data.loc[mask, "row_id"].str.replace("2024", "2023")
+    data.to_csv(path, index=False)
+    base_path = path.with_name("base.csv")
+    base = pd.read_csv(base_path)
+    mask = base.row_id.str.contains("Abu_Dhabi")
+    base.loc[mask, "Year"] = 2023
+    base.loc[mask, "row_id"] = base.loc[mask, "row_id"].str.replace("2024", "2023")
+    base.loc[mask, "EventKey"] = "2023 Abu Dhabi Grand Prix"
+    base.to_csv(base_path, index=False)
+    metadata = path.with_name("metadata.json")
+    meta = json.loads(metadata.read_text("utf-8"))
+    meta["processed_outputs"]["splits_csv"]["sha256"] = sha256_file(path)
+    meta["processed_outputs"]["base_csv"]["sha256"] = sha256_file(base_path)
+    metadata.write_text(json.dumps(meta), "utf-8")
+    m4_meta = next(demo_root.glob("reports/models/M4/*/metadata.json"))
+    meta = json.loads(m4_meta.read_text("utf-8"))
+    meta["processed_splits_sha256"] = sha256_file(path)
+    meta["processed_base_sha256"] = sha256_file(base_path)
+    m4_meta.write_text(json.dumps(meta), "utf-8")
+    app = _app()
+    app.radio(key="season").set_value(2024).run()
+    assert any("EventName" in w.value and "nhãn mới" in w.value for w in app.warning)
+    app.button(key="predict").click().run()
+    assert not app.exception
+    # All fitted encoders have seen Bahrain; fallback must not override categories_.
+    assert not any("EventName" in w.value and "nhãn mới" in w.value for w in app.warning)
+
+
+def test_real_reports_render_and_final_analysis_handles_all_21782_laps(monkeypatch):
+    monkeypatch.setenv("F1_APP_REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("F1_APP_ARTIFACTS_ROOT", str(ROOT))
+    if not (ROOT / "data/processed/base.csv").exists():
+        pytest.skip("Prepared data is local; run scripts.prepare_data")
+    app = _app()
+    app.checkbox(key="final_analysis").check().run()
+    assert not app.exception
+    assert next(m.value for m in app.metric if m.label == "Số vòng sau bộ lọc") == "21782"
+    app.radio(key="season").set_value(2024).run()
+    for section in ["So sánh M1–M4", "Sai số theo chặng", "Hệ số M4 và α"]:
+        app.selectbox(key="analysis_section").select(section).run()
+        assert not app.exception
+        assert not any("Không đọc/xác minh" in w.value for w in app.warning)
+
+
+def test_exploration_views_render_successful_pipeline_charts(demo_root):
+    # UI fixture only: add a second observed compound in memory without changing release files.
+    script = f"""
+import pandas as pd
+from pathlib import Path
+from f1_lap_time.data_preparation import load_prepared_data
+from f1_lap_time.demo import load_verified_pipelines, load_form_options
+from f1_lap_time.demo_views import exploration_view
+root = Path({str(demo_root)!r})
+laps, _ = load_prepared_data(root, split="validation")
+row = laps.iloc[0].to_dict()
+laps = pd.concat([laps, laps.iloc[[0]].assign(Compound="HARD")], ignore_index=True)
+exploration_view(laps, row, load_verified_pipelines(root), load_form_options(root), "LapNumber × Compound")
+"""
+    app = AppTest.from_string(script).run()
+    for model in ["M1", "M2", "M3", "M4"]:
+        app.selectbox[0].select(model).run()
+        app.button[0].click().run()
+        assert not app.exception, model
+        assert len(app.dataframe) == 1
+        points = app.dataframe[0].value
+        assert {"prediction_A_s", "prediction_B_s", "delta_s"}.issubset(points.columns)
+        assert points.delta_s.to_numpy() == pytest.approx(
+            np.repeat(points.delta_s.iloc[0], len(points)), abs=1e-12
+        )
+    app = AppTest.from_string(script.replace('"LapNumber × Compound")', '"Hai tay đua")')).run()
+    # Pick the fixture event with two actual teammates.
+    app.selectbox[0].select("Bahrain Grand Prix").run()
+    app.button[0].click().run()
+    assert not app.exception
+    points = app.dataframe[0].value.set_index("model")
+    assert points.loc[["M1", "M2"], "delta_s"].to_numpy() == pytest.approx([0, 0], abs=1e-12)
+
+
+def test_extrapolation_background_matches_pair_train_bounds():
+    from app.main import prediction_age_chart
+    from f1_lap_time.demo import check_tyre_domain
+
+    frame = pd.DataFrame({"age": [0, 3, 8], "M1": [90.0, 90.0, 90.0]})
+    domains = pd.DataFrame(
+        {
+            "EventName": ["A"],
+            "Compound": ["SOFT"],
+            "split": ["train"],
+            "min_age": [1.0],
+            "max_age": [4.0],
+            "n_samples": [2],
+        }
+    )
+    frame.attrs["tyre_domain_checks"] = {
+        "train": check_tyre_domain(domains, "A", "SOFT", frame.age, split="train").to_dict(
+            "records"
+        )
+    }
+    spec = prediction_age_chart(frame).to_dict()
+
+    def marks(node):
+        if "mark" in node:
+            yield node
+        for child in node.get("layer", []):
+            yield from marks(child)
+
+    layers = list(marks(spec))
+    bands = next(layer for layer in layers if layer["mark"]["type"] == "rect")
+    assert spec["datasets"][bands["data"]["name"]] == [
+        {"start": 0, "end": 1.0},
+        {"start": 4.0, "end": 8},
+    ]
+    assert any(layer["mark"].get("strokeDash") == [3, 3] for layer in layers)

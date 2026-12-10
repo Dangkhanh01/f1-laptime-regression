@@ -737,6 +737,8 @@ def predict_all_models(
             )
             continue
 
+        context = warning_context or {}
+        checks = category_warnings(row_dict, [bundle], context.get("train_categories"))
         try:
             model_input = row_df[list(spec.features_list)]
             raw_pred = bundle.pipeline.predict(model_input)
@@ -753,11 +755,11 @@ def predict_all_models(
                     status="predict_error",
                     y_pred_s=None,
                     message=f"Lỗi khi chạy predict ({type(exc).__name__}): {exc}",
+                    category_checks=checks,
                 )
             )
             continue
 
-        context = warning_context or {}
         domain_checks = []
         for split in ("train", "validation"):
             domain_checks.extend(
@@ -775,9 +777,7 @@ def predict_all_models(
                 status="ok",
                 y_pred_s=pred_val,
                 message="Dự đoán thành công.",
-                category_checks=category_warnings(
-                    row_dict, [bundle], context.get("train_categories")
-                ),
+                category_checks=checks,
                 tyre_domain_checks=domain_checks,
             )
         )
@@ -856,7 +856,22 @@ def load_final_test_release(
         for key in ("n_laps", "mae_s", "within_2s_count", "within_2s_percent")
     ):
         raise ValueError("Final test metrics differ from the published summary")
-    return actual.join(saved[["y_pred"]], validate="1:1"), metrics
+    # Preserve the published complete summary only after the release has passed verification.
+    squared = (saved["y_pred"] - saved["y_true"]) ** 2
+    total = ((saved["y_true"] - saved["y_true"].mean()) ** 2).sum()
+    extra = {
+        "mse_s2": float(squared.mean()),
+        "rmse_s": float(squared.mean() ** 0.5),
+        "r2": float(1 - squared.sum() / total) if total > 0 else None,
+    }
+    for key, value in extra.items():
+        if key in summary and (
+            value is None or not math.isclose(value, float(summary[key]), rel_tol=0, abs_tol=1e-12)
+        ):
+            raise ValueError(f"Final test {key} differs from the published summary")
+    joined = actual.join(saved[["y_pred"]], validate="1:1")
+    joined.attrs["final_test_summary"] = summary
+    return joined, metrics
 
 
 def lap_form_values(lap: pd.Series) -> dict[str, Any]:

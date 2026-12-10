@@ -19,6 +19,7 @@ from f1_lap_time.demo import (
     FinalTestMetrics,
     ModelPredictionResult,
     ModelRunSpec,
+    check_tyre_domain,
     lap_form_values,
     load_final_test_release,
     load_form_options,
@@ -28,6 +29,16 @@ from f1_lap_time.demo import (
     parse_and_validate_form_inputs,
     predict_all_models,
     predict_tyre_trend,
+)
+from f1_lap_time.demo_analysis import sweep_ages
+from f1_lap_time.demo_views import (
+    category_messages,
+    coefficient_view,
+    comparison_view,
+    domain_view,
+    event_view,
+    exploration_view,
+    final_view,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -218,7 +229,12 @@ def render_final_metrics(metrics: FinalTestMetrics) -> None:
     st.caption("Nguồn số liệu: lần đánh giá cuối đã công bố trong F1-06.")
 
 
-def render_editor(options: dict, hypothetical: bool, train_categories: dict | None = None):
+def render_editor(
+    options: dict,
+    hypothetical: bool,
+    train_categories: dict | None = None,
+    context: dict | None = None,
+):
     st.subheader("Vòng giả định" if hypothetical else "Đầu vào của vòng thật")
     values = {}
     slots = {}
@@ -264,6 +280,62 @@ def render_editor(options: dict, hypothetical: bool, train_categories: dict | No
     validation = parse_and_validate_form_inputs(**values, train_categories=train_categories)
     for field, error in validation.errors.items():
         slots[field].error(error)
+    for field, _, category in FIELDS:
+        if not category:
+            continue
+        if any(
+            c.field == category
+            for r in st.session_state.get("predictions", [])
+            for c in r.category_checks
+        ):
+            continue
+        value = values[field]
+        known = (train_categories or {}).get(category)
+        if value and known is None:
+            slots[field].warning(f"{category}: không đủ dữ liệu train để kiểm tra nhãn.")
+        elif value and str(value) not in known:
+            slots[field].warning(
+                f"{category} '{value}': nhãn mới, chưa xuất hiện trong train 2022–2023. "
+                "Cách encoder xử lý sẽ được kiểm tra theo từng model khi dự đoán."
+            )
+    if validation.ok and context is not None:
+        predicted_checks = {
+            d["split"]: d
+            for r in st.session_state.get("predictions", [])
+            for d in r.tyre_domain_checks
+        }
+        checks = list(predicted_checks.values())
+        if not checks:
+            for split in ("train", "validation"):
+                checks.extend(
+                    check_tyre_domain(
+                        context["tyre_domains"],
+                        values["event_name"],
+                        values["compound"],
+                        [validation.prior_tyre_laps],
+                        split=split,
+                    ).to_dict("records")
+                )
+        with slots["prior_tyre_laps"].container():
+            domain_view(checks)
+            st.caption(
+                "Min/max không có nghĩa mọi tuổi ở giữa đã được quan sát. "
+                "Để trống giữ imputation; có thể nhập tuổi ngoài miền để khảo sát."
+            )
+    # Render verified encoder checks beside the corresponding fields on subsequent reruns.
+    for field, _, category in FIELDS:
+        if category:
+            checks = [
+                c
+                for r in st.session_state.get("predictions", [])
+                for c in r.category_checks
+                if c.field == category
+            ]
+            messages = category_messages(checks)
+            if messages:
+                with slots[field].container():
+                    for _, message in messages:
+                        st.warning(message)
     return validation
 
 
@@ -304,10 +376,13 @@ def render_predictions(results: list[ModelPredictionResult], actual: float | Non
         )
         chart = (
             alt.Chart(frame, description="So sánh thời gian dự đoán giữa các mô hình")
-            .mark_circle(color=MODEL_COLORS[-1], size=120, opacity=1)
+            .mark_circle(size=120, opacity=1)
             .encode(
                 x=alt.X("seconds:Q", title=PRED_TITLE, scale=alt.Scale(zero=False, padding=20)),
                 y=alt.Y("model:N", title=None, sort=MODELS),
+                color=alt.Color(
+                    "model:N", scale=alt.Scale(domain=MODELS, range=MODEL_COLORS), legend=None
+                ),
                 tooltip=[
                     alt.Tooltip("model:N", title="Mô hình"),
                     alt.Tooltip("seconds:Q", title=PRED_TITLE, format=".3f"),
@@ -350,9 +425,35 @@ def prediction_age_chart(frame: pd.DataFrame) -> alt.LayerChart:
         opacity=alt.condition(hover, alt.value(0.8), alt.value(0))
     )
     targets = base.mark_point(opacity=0).encode(tooltip=tooltip).add_params(hover)
-    return (lines + rule + targets).properties(
-        height=300, description="Dự đoán M1–M4 khi chỉ thay tuổi lốp đầu vòng"
-    )
+    layers = lines + rule + targets
+    checks = frame.attrs.get("tyre_domain_checks", {}).get("train", [])
+    if checks:
+        outside = pd.DataFrame(checks)
+        # Mark portions outside the train min/max for this EventName × Compound.
+        if outside.n_samples.max() > 0:
+            lo, hi = outside.min_age.iloc[0], outside.max_age.iloc[0]
+            bounds = [(frame.age.min(), lo), (hi, frame.age.max())]
+            bands = pd.DataFrame(
+                [
+                    {"start": max(a, frame.age.min()), "end": min(b, frame.age.max())}
+                    for a, b in bounds
+                    if min(b, frame.age.max()) > max(a, frame.age.min())
+                ]
+            )
+            if not bands.empty:
+                shading = (
+                    alt.Chart(bands)
+                    .mark_rect(color="#808080", opacity=0.18)
+                    .encode(x="start:Q", x2="end:Q")
+                )
+                layers = shading + layers
+            boundaries = (
+                alt.Chart(pd.DataFrame({"age": [lo, hi]}))
+                .mark_rule(strokeDash=[3, 3])
+                .encode(x="age:Q")
+            )
+            layers = boundaries + layers
+    return layers.properties(height=300, description="Dự đoán M1–M4 khi chỉ thay tuổi lốp đầu vòng")
 
 
 def actual_age_chart(frame: pd.DataFrame) -> alt.Chart:
@@ -392,6 +493,26 @@ def render_tyre_charts(laps: pd.DataFrame, event: str | None, compound: str | No
         if len(frame.columns) == 1:
             return
         st.caption("Mỗi đường chỉ thay tuổi lốp đầu vòng. M1 chỉ dùng chặng và số thứ tự vòng.")
+        checks = frame.attrs.get("tyre_domain_checks", {})
+        for split, points in checks.items():
+            if not points:
+                continue
+            point = points[0]
+            label = "Train 2022–2023" if split == "train" else "Tham chiếu validation 2024"
+            if point["n_samples"]:
+                st.caption(
+                    f"{label} · {point['EventName']} × {point['Compound']}: "
+                    f"{point['min_age']:g}–{point['max_age']:g} vòng; n={point['n_samples']}."
+                )
+            else:
+                st.warning(
+                    f"{label}: không đủ dữ liệu để kiểm tra miền tuổi lốp; "
+                    "chưa xác định được phần ngoại suy."
+                )
+        st.caption(
+            "Vùng nền xám ngoài hai đường biên nét đứt: ngoại suy ngoài miền train của cặp chặng × lốp. "
+            "Validation chỉ là tham chiếu riêng; min/max không bảo đảm mọi tuổi giữa chúng đã xuất hiện."
+        )
         st.altair_chart(prediction_age_chart(frame), width="stretch")
         columns = {"age": AGE_TITLE, **{model: f"{model} (s)" for model in MODELS}}
     else:
@@ -500,7 +621,7 @@ def main() -> None:
     st.divider()
     context = editor_options(root)
     validation = render_editor(
-        context["options"], st.session_state.hypothetical, context["train_categories"]
+        context["options"], st.session_state.hypothetical, context["train_categories"], context
     )
     if not real or season == 2024:
         if st.button("Dự đoán", key="predict", type="primary", disabled=not validation.ok):
@@ -515,18 +636,16 @@ def main() -> None:
                 st.session_state.predictions = predict_all_models(
                     validation.row_dict, bundles, warning_context=context
                 )
+                if season == 2025:
+                    st.rerun()
                 if season == 2024:
-                    max_age = (
-                        max(30, int(frame["TyreLife"].max() - 1))
-                        if not frame.empty and frame["TyreLife"].notna().any()
-                        else 30
-                    )
                     st.session_state.trend = predict_tyre_trend(
                         validation.row_dict,
                         bundles,
-                        range(max_age + 1),
+                        sweep_ages(validation.row_dict, context["tyre_domains"]),
                         warning_context=context,
                     )
+                    st.rerun()
 
     actual = None
     if season == 2024 and real:
@@ -538,15 +657,43 @@ def main() -> None:
     if st.session_state.predictions:
         render_predictions(st.session_state.predictions, actual)
 
-    if season == 2024:
-        st.subheader("MAE trên tập validation 2024")
-        for col, spec in zip(st.columns(4), specs, strict=False):
-            label = f"{spec.model} · Thắng F1-06" if spec.is_winner else spec.model
-            col.markdown(f"**{label}**  \n{number(spec.validation_mae_s, 6)} s")
-        st.divider()
-        render_tyre_charts(
-            frame, st.session_state.input_event_name, st.session_state.input_compound
+    st.divider()
+    if season == 2025:
+        if metrics is not None and st.checkbox("Phân tích final test 2025", key="final_analysis"):
+            final_view(frame)
+    else:
+        section = st.selectbox(
+            "Khám phá validation 2024",
+            [
+                "Tuổi lốp",
+                "So sánh M1–M4",
+                "Sai số theo chặng",
+                "Hệ số M4 và α",
+                "Hai tay đua",
+                "LapNumber × Compound",
+            ],
+            key="analysis_section",
         )
+        if section == "Tuổi lốp":
+            render_tyre_charts(
+                frame, st.session_state.input_event_name, st.session_state.input_compound
+            )
+        elif section == "So sánh M1–M4":
+            comparison_view(root, specs)
+        elif section == "Sai số theo chặng":
+            event_view(root, specs)
+        elif section == "Hệ số M4 và α":
+            coefficient_view(root, specs)
+        elif validation.ok:
+            bundles = [
+                verified_model(
+                    root, artifacts, spec, artifact_modified(artifacts / spec.artifact_path)
+                )
+                for spec in specs
+            ]
+            exploration_view(frame, validation.row_dict, bundles, context, section)
+        else:
+            st.info("Sửa các đầu vào chưa hợp lệ trước khi khảo sát.")
 
 
 if __name__ == "__main__":

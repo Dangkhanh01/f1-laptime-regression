@@ -103,7 +103,7 @@ LapNumber là số nguyên dương; Stint để trống hoặc nguyên dương; 
 trống hoặc nguyên không âm. Chuỗi NaN/inf/-inf bị từ chối. Ô trống giữ imputation;
 tuổi lốp hợp lệ được cộng 1 đúng một lần trước khi truyền vào pipeline.
 
-API cảnh báo chưa đổi biểu đồ: `ModelPredictionResult.category_checks` và `unseen_notes`
+API cảnh báo dùng trong giao diện: `ModelPredictionResult.category_checks` và `unseen_notes`
 ghi trường/giá trị/model/cách encoder xử lý, ưu tiên `categories_` đã fit rồi mới dùng
 `train_categories` từ train 2022–2023. `insufficient_data` nghĩa là không đủ dữ liệu để
 kiểm tra, không khẳng định nhãn đã gặp. `observed_tyre_domains()` trả min/max tuổi lốp
@@ -112,3 +112,20 @@ kiểm tra, không khẳng định nhãn đã gặp. `observed_tyre_domains()` t
 trả `inside`/`outside`/`insufficient_data` riêng cho miền train và tham chiếu 2024.
 Khoảng min/max không bảo đảm mọi tuổi ở giữa đều đã xuất hiện; không đặt giới hạn cứng
 hoặc dùng final test để xác định miền cảnh báo.
+
+## Các góc nhìn bổ sung
+
+Mùa 2024 dùng menu **Khám phá validation 2024** để mở so sánh metric M1–M4,
+sai số theo chặng, hệ số M4/sweep α chính thức, hai cặp Driver–Team và
+LapNumber × Compound. Các phép khảo sát gọi pipeline đã xác minh; thiếu một model
+chỉ loại model đó. Báo cáo đọc độc lập với binary và kiểm tra đúng run.
+
+Cảnh báo nhãn và miền tuổi lốp nằm cạnh form; sau dự đoán hiển thị xử lý encoder
+riêng theo model. Khoảng quét lấy theo EventName × Compound và đầu vào hiện tại;
+nền xám/biên nét đứt chỉ phần ngoài miền train. Validation 2024 là tham chiếu riêng.
+Tuổi trống vẫn qua imputation; min/max không bảo đảm quan sát đủ mọi tuổi giữa chúng.
+
+Mùa 2025 mở **Phân tích final test 2025** để lọc chặng, xem predicted/actual,
+residual và vòng sai số lớn. Biểu đồ lấy mẫu cố định tối đa 3.000 vòng; số vòng,
+median và P90 tính trên toàn bộ tập sau lọc trước khi làm tròn. Chỉ sử dụng bộ
+kết quả đã xác minh qua `load_final_test_release`, không chạy đánh giá lại.
