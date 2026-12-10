@@ -20,7 +20,7 @@ from f1_lap_time.demo_analysis import (
 )
 
 MODELS = ["M1", "M2", "M3", "M4"]
-COLORS = ["#5f6f86", "#287b66", "#88549f", "#b34932"]
+COLORS = ["#2563EB", "#059669", "#D97706", "#E11D48"]
 REPORT_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
@@ -133,24 +133,28 @@ def comparison_view(root, specs):
         )
         split = st.radio("Tập so sánh", ["validation", "train"], horizontal=True)
         title = {"mae_s": "MAE (s)", "rmse_s": "RMSE (s)", "mse_s2": "MSE (s²)", "r2": "R²"}[metric]
-        chart = (
-            alt.Chart(frame.loc[frame.split.eq(split)])
-            .mark_point(filled=True, size=150)
-            .encode(
-                x=alt.X(f"{metric}:Q", title=title, scale=alt.Scale(zero=False)),
-                y=alt.Y("model:N", title="Mô hình", sort=MODELS),
-                color=model_color(),
-                shape=alt.Shape("winner:N", title="Thắng validation (MAE)"),
-                tooltip=[
-                    "model",
-                    "run_id",
-                    "split",
-                    "winner",
-                    *["mae_s", "rmse_s", "mse_s2", "r2"],
-                ],
-            )
+        split_df = frame.loc[frame.split.eq(split)]
+        base = alt.Chart(split_df).encode(
+            x=alt.X(f"{metric}:Q", title=title, scale=alt.Scale(zero=False, padding=32)),
+            y=alt.Y("model:N", title="Mô hình", sort=MODELS),
         )
-        st.altair_chart(chart, width="stretch")
+        bars = base.mark_bar(height=18, cornerRadiusEnd=8, opacity=0.88).encode(
+            color=model_color(),
+            tooltip=[
+                "model",
+                "run_id",
+                "split",
+                "winner",
+                *["mae_s", "rmse_s", "mse_s2", "r2"],
+            ],
+        )
+        labels = base.mark_text(
+            align="left", baseline="middle", dx=8, fontSize=12, fontWeight=600, color="#0F172A"
+        ).encode(text=alt.Text(f"{metric}:Q", format=".4f"))
+        st.altair_chart(
+            (bars + labels).properties(height=220, title=f"So sánh {title} trên tập {split}"),
+            width="stretch",
+        )
         vals = frame.loc[frame.split.eq("validation")].set_index("model")
         if {"M3", "M4"}.issubset(vals.index):
             improvement = vals.loc["M3", "mae_s"] - vals.loc["M4", "mae_s"]
@@ -183,18 +187,40 @@ def event_view(root, specs):
             format_func=lambda m: "MAE (s)" if m == "mae_s" else "Sai số trung bình có dấu (s)",
         )
         base = alt.Chart(frame)
-        dots = base.mark_point(filled=True, size=85, color=COLORS[MODELS.index(name)]).encode(
+        if metric == "mean_error_s":
+            point_color = alt.condition(
+                alt.datum.mean_error_s < 0, alt.value("#059669"), alt.value("#E11D48")
+            )
+        else:
+            point_color = alt.value(COLORS[MODELS.index(name)])
+        stems = base.mark_rule(strokeWidth=2, opacity=0.45).encode(
+            x=alt.value(0) if metric == "mae_s" else alt.XDatum(0),
+            x2=f"{metric}:Q",
+            y=alt.Y("EventName:N", title="Grand Prix", sort="-x"),
+            color=point_color,
+        )
+        dots = base.mark_point(filled=True, size=95).encode(
             x=alt.X(
                 f"{metric}:Q", title="MAE (s)" if metric == "mae_s" else "Dự đoán − thực tế (s)"
             ),
             y=alt.Y("EventName:N", title="Grand Prix", sort="-x"),
+            color=point_color,
             shape=alt.Shape("train_status:N", title="Chặng trong train"),
             tooltip=["EventName", "mae_s", "mean_error_s", "n_laps", "train_status", "run_id"],
         )
         zero = (
-            alt.Chart(pd.DataFrame({"zero": [0]})).mark_rule(strokeDash=[4, 3]).encode(x="zero:Q")
+            alt.Chart(pd.DataFrame({"zero": [0]}))
+            .mark_rule(strokeDash=[4, 3], color="#64748B")
+            .encode(x="zero:Q")
         )
-        st.altair_chart((dots + zero).properties(height=580), width="stretch")
+        chart_title = (
+            f"{name} · Sai số tuyệt đối trung bình (MAE) theo chặng"
+            if metric == "mae_s"
+            else f"{name} · Độ lệch trung bình có dấu (xanh: nhanh hơn, đỏ: chậm hơn)"
+        )
+        st.altair_chart(
+            (zero + stems + dots).properties(height=580, title=chart_title), width="stretch"
+        )
         table(frame)
         st.write(
             "error = dự đoán − thực tế: âm là dự đoán nhanh hơn; dương là chậm hơn. "
@@ -208,21 +234,33 @@ def event_view(root, specs):
         try:
             contrast = event_comparison(root, by_name["M4"], by_name["M3"])
             st.subheader("M4 cải thiện hay giảm chất lượng so với M3 tại từng chặng?")
-            chart = (
-                alt.Chart(contrast)
-                .mark_point(filled=True, size=75)
-                .encode(
-                    x=alt.X("delta_mae_s:Q", title="MAE M4 − MAE M3 (s); âm là M4 thấp hơn"),
-                    y=alt.Y("group:N", title="Grand Prix"),
-                    tooltip=["group", "n_laps", "m3_mae_s", "m4_mae_s", "delta_mae_s"],
-                )
+            delta_color = alt.condition(
+                alt.datum.delta_mae_s < 0, alt.value("#059669"), alt.value("#E11D48")
+            )
+            base_c = alt.Chart(contrast)
+            stems_c = base_c.mark_rule(strokeWidth=2.5, opacity=0.65).encode(
+                x=alt.XDatum(0),
+                x2="delta_mae_s:Q",
+                y=alt.Y("group:N", title="Grand Prix", sort="x"),
+                color=delta_color,
+            )
+            chart = base_c.mark_point(filled=True, size=90).encode(
+                x=alt.X("delta_mae_s:Q", title="MAE M4 − MAE M3 (s); âm (xanh) là M4 tốt hơn"),
+                y=alt.Y("group:N", title="Grand Prix", sort="x"),
+                color=delta_color,
+                tooltip=["group", "n_laps", "m3_mae_s", "m4_mae_s", "delta_mae_s"],
             )
             zero = (
                 alt.Chart(pd.DataFrame({"zero": [0]}))
-                .mark_rule(strokeDash=[4, 3])
+                .mark_rule(strokeDash=[4, 3], color="#64748B")
                 .encode(x="zero:Q")
             )
-            st.altair_chart((chart + zero).properties(height=580), width="stretch")
+            st.altair_chart(
+                (zero + stems_c + chart).properties(
+                    height=580, title="Chênh lệch MAE giữa M4 và M3 theo chặng"
+                ),
+                width="stretch",
+            )
             table(contrast)
             st.caption('Nguồn: comparison_with_m3.csv của M4 đã khóa, chỉ scope="event".')
         except REPORT_ERRORS as exc:
@@ -277,7 +315,7 @@ def final_view(frame):
     scale = alt.Scale(domain=extent, zero=False)
     scatter = (
         alt.Chart(drawn)
-        .mark_circle(size=25, opacity=0.75, color=COLORS[-1])
+        .mark_circle(size=32, opacity=0.72, color=COLORS[0])
         .encode(
             x=alt.X("LapTimeSec:Q", title="Thực tế (s)", scale=scale),
             y=alt.Y("y_pred:Q", title="Dự đoán M4 (s)", scale=scale),
@@ -286,24 +324,38 @@ def final_view(frame):
     )
     identity = (
         alt.Chart(pd.DataFrame({"actual": extent, "pred": extent}))
-        .mark_line(strokeDash=[5, 3])
+        .mark_line(strokeDash=[5, 3], strokeWidth=2, color=COLORS[1])
         .encode(x="actual:Q", y="pred:Q")
     )
     st.altair_chart(
-        (scatter + identity).properties(height=440, title="Dự đoán so với thực tế · nét đứt y=x"),
+        (scatter + identity).properties(
+            height=440, title="Dự đoán M4 so với thực tế · nét đứt y=x"
+        ),
         width="stretch",
     )
     residual = (
         alt.Chart(drawn)
-        .mark_circle(size=25, opacity=0.75, color=COLORS[-1])
+        .mark_circle(size=32, opacity=0.72)
         .encode(
             x=alt.X("LapTimeSec:Q", title="Thực tế (s)", scale=alt.Scale(zero=False)),
             y=alt.Y("residual_s:Q", title="Residual = dự đoán − thực tế (s)"),
+            color=alt.condition(
+                alt.datum.residual_s <= 0, alt.value("#059669"), alt.value("#E11D48")
+            ),
             tooltip=tooltip,
         )
     )
-    zero = alt.Chart(pd.DataFrame({"zero": [0]})).mark_rule(strokeDash=[5, 3]).encode(y="zero:Q")
-    st.altair_chart((residual + zero).properties(height=300), width="stretch")
+    zero = (
+        alt.Chart(pd.DataFrame({"zero": [0]}))
+        .mark_rule(strokeDash=[5, 3], color="#64748B")
+        .encode(y="zero:Q")
+    )
+    st.altair_chart(
+        (residual + zero).properties(
+            height=320, title="Phân bố sai số (xanh: dự đoán nhanh hơn, đỏ: chậm hơn)"
+        ),
+        width="stretch",
+    )
     st.caption("Residual âm: dự đoán nhanh hơn; dương: dự đoán chậm hơn.")
     st.write("Các vòng có sai số tuyệt đối lớn nhất sau lọc")
     st.dataframe(
@@ -351,16 +403,27 @@ def coefficient_view(root, specs):
             "seconds_per_unit: số giây dự đoán thay đổi khi tăng một đơn vị và giữ đầu vào khác "
             "cố định. FreshTyre: False → True; TyreLife_start: thêm một vòng tuổi lốp đầu vòng."
         )
-        chart = (
-            alt.Chart(numeric)
-            .mark_bar()
-            .encode(
-                x=alt.X("seconds_per_unit:Q", title="Thay đổi thời gian (s / đơn vị)"),
-                y=alt.Y("feature:N", title="Biến"),
-                tooltip=["feature", "coefficient_s", "train_std", "seconds_per_unit"],
-            )
+        base_coef = alt.Chart(numeric).encode(
+            x=alt.X("seconds_per_unit:Q", title="Thay đổi thời gian (s / đơn vị)"),
+            y=alt.Y("feature:N", title="Biến", sort="-x"),
         )
-        st.altair_chart(chart, width="stretch")
+        bars_coef = base_coef.mark_bar(height=20, cornerRadius=6, opacity=0.9).encode(
+            color=alt.condition(
+                alt.datum.seconds_per_unit < 0, alt.value("#059669"), alt.value("#E11D48")
+            ),
+            tooltip=["feature", "coefficient_s", "train_std", "seconds_per_unit"],
+        )
+        zero_coef = (
+            alt.Chart(pd.DataFrame({"zero": [0]}))
+            .mark_rule(strokeDash=[3, 3], color="#64748B")
+            .encode(x="zero:Q")
+        )
+        st.altair_chart(
+            (zero_coef + bars_coef).properties(
+                height=210, title="Mức thay đổi thời gian vòng trên mỗi đơn vị biến"
+            ),
+            width="stretch",
+        )
         field = st.selectbox("Biến phân loại", sorted(categorical.field.unique()))
         labels = sorted(categorical.loc[categorical.field.eq(field), "label"])
         if len(labels) >= 2:
@@ -380,23 +443,21 @@ def coefficient_view(root, specs):
     try:
         sweep, summary = alpha_reports(root, spec)
         st.subheader("Vì sao chọn α = 10 trên validation 2024?")
-        chart = (
-            alt.Chart(sweep)
-            .mark_line(point=True)
-            .encode(
-                x=alt.X("alpha:Q", title="α (trục log)", scale=alt.Scale(type="log")),
-                y=alt.Y(
-                    "val_mae_s:Q", title="MAE validation 2024 (s)", scale=alt.Scale(zero=False)
-                ),
-                tooltip=["alpha", "val_mae_s", "run_id", "selected"],
-            )
+        base_alpha = alt.Chart(sweep).encode(
+            x=alt.X("alpha:Q", title="α (trục log)", scale=alt.Scale(type="log")),
+            y=alt.Y("val_mae_s:Q", title="MAE validation 2024 (s)", scale=alt.Scale(zero=False)),
+            tooltip=["alpha", "val_mae_s", "run_id", "selected"],
         )
+        chart = base_alpha.mark_line(point=True, strokeWidth=2.5, color=COLORS[0])
         chosen = (
             alt.Chart(sweep.loc[sweep.selected])
-            .mark_point(shape="diamond", size=220, color=COLORS[-1])
+            .mark_point(shape="diamond", size=240, filled=True, color=COLORS[-1])
             .encode(x="alpha:Q", y="val_mae_s:Q", tooltip=["alpha", "val_mae_s", "run_id"])
         )
-        st.altair_chart(chart + chosen, width="stretch")
+        st.altair_chart(
+            (chart + chosen).properties(height=280, title="Độ nhạy MAE theo tham số Ridge α"),
+            width="stretch",
+        )
         st.write(
             f"α={summary['selected_alpha']:g} được chọn từ sweep chính thức theo MAE validation chưa làm tròn; "
             f"ngưỡng hòa {summary['tie_breaking_threshold_seconds']:g} s. "
@@ -454,22 +515,30 @@ def exploration_view(laps, row, bundles, context, kind):
             show_failures(failures)
             checks_view(checks)
             if not data.empty:
-                chart = (
-                    alt.Chart(data)
-                    .mark_point(filled=True, size=120)
-                    .encode(
-                        x=alt.X("delta_s:Q", title="Dự đoán B − A (s)"),
-                        y=alt.Y("model:N", title="Mô hình", sort=MODELS),
-                        color=model_color(),
-                        tooltip=["model", "prediction_A_s", "prediction_B_s", "delta_s"],
-                    )
+                base_pair = alt.Chart(data).encode(
+                    x=alt.X("delta_s:Q", title="Dự đoán B − A (s)"),
+                    y=alt.Y("model:N", title="Mô hình", sort=MODELS),
+                )
+                stems_pair = base_pair.mark_rule(strokeWidth=3, opacity=0.7).encode(
+                    x=alt.XDatum(0),
+                    x2="delta_s:Q",
+                    color=model_color(),
+                )
+                chart = base_pair.mark_point(filled=True, size=140).encode(
+                    color=model_color(),
+                    tooltip=["model", "prediction_A_s", "prediction_B_s", "delta_s"],
                 )
                 zero = (
                     alt.Chart(pd.DataFrame({"zero": [0]}))
-                    .mark_rule(strokeDash=[4, 3])
+                    .mark_rule(strokeDash=[4, 3], color="#64748B")
                     .encode(x="zero:Q")
                 )
-                st.altair_chart(chart + zero, width="stretch")
+                st.altair_chart(
+                    (zero + stems_pair + chart).properties(
+                        height=220, title="Chênh lệch dự đoán giữa hai tay đua (B − A)"
+                    ),
+                    width="stretch",
+                )
                 table(data)
         st.info(
             "So sánh có điều kiện trong mô hình; không phải tác động nhân quả hoặc xếp hạng năng lực tay đua."
@@ -520,7 +589,7 @@ def exploration_view(laps, row, bundles, context, kind):
                 long["compound"] = long.compound.map({"prediction_A_s": a, "prediction_B_s": b})
                 chart = (
                     alt.Chart(long)
-                    .mark_line()
+                    .mark_line(strokeWidth=2.6)
                     .encode(
                         x=alt.X(
                             "LapNumber:Q", title="Số thứ tự vòng", axis=alt.Axis(tickMinStep=1)
@@ -529,7 +598,11 @@ def exploration_view(laps, row, bundles, context, kind):
                             "seconds:Q", title="Thời gian dự đoán (s)", scale=alt.Scale(zero=False)
                         ),
                         strokeDash=alt.StrokeDash("compound:N", title="Compound"),
-                        color=alt.value(COLORS[MODELS.index(name)]),
+                        color=alt.Color(
+                            "compound:N",
+                            title="Compound",
+                            scale=alt.Scale(domain=[a, b], range=[COLORS[0], COLORS[2]]),
+                        ),
                     )
                 )
                 hover = (

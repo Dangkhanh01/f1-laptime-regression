@@ -43,16 +43,16 @@ chốt trước khi làm EDA.
 
 ## Công nghệ
 
-| Hạng mục | Công cụ |
-|---|---|
-| Ngôn ngữ và môi trường | Python 3.11, uv, `.venv` |
-| Xử lý dữ liệu | pandas, NumPy |
-| Mô hình và tiền xử lý | scikit-learn Pipeline |
-| Lưu mô hình | joblib |
-| Biểu đồ EDA và báo cáo | Matplotlib, Seaborn |
-| Giao diện demo | Streamlit chạy local bằng Python |
-| Biểu đồ tương tác trong app | Altair, hiển thị qua Streamlit |
-| Chất lượng code | Ruff, pytest, GitHub Actions |
+| Hạng mục                        | Công cụ                          |
+| --------------------------------- | ---------------------------------- |
+| Ngôn ngữ và môi trường      | Python 3.11, uv, `.venv`         |
+| Xử lý dữ liệu                 | pandas, NumPy                      |
+| Mô hình và tiền xử lý       | scikit-learn Pipeline              |
+| Lưu mô hình                    | joblib                             |
+| Biểu đồ EDA và báo cáo      | Matplotlib, Seaborn                |
+| Giao diện demo                   | Streamlit chạy local bằng Python |
+| Biểu đồ tương tác trong app | Altair, hiển thị qua Streamlit   |
+| Chất lượng code                | Ruff, pytest, GitHub Actions       |
 
 ## Cài đặt và sử dụng môi trường
 
@@ -76,7 +76,7 @@ uv run python scripts/check_environment.py
   * Windows PowerShell: `.venv\Scripts\Activate.ps1`
   * Windows CMD: `.venv\Scripts\activate.bat`
   * macOS / Linux / Git Bash: `source .venv/bin/activate` (hoặc `source .venv/Scripts/activate` trên Git Bash)
-  *(Khi thấy `(.venv)` xuất hiện ở đầu dòng lệnh, có thể gõ trực tiếp `python ...`, `pytest`, `ruff`. Để thoát gõ `deactivate`).*
+    *(Khi thấy `(.venv)` xuất hiện ở đầu dòng lệnh, có thể gõ trực tiếp `python ...`, `pytest`, `ruff`. Để thoát gõ `deactivate`).*
 
 ### Quản lý thư viện (Dependencies)
 
@@ -84,6 +84,7 @@ uv run python scripts/check_environment.py
   ```sh
   uv add <tên_thư_viện>
   ```
+
   `uv` sẽ tự động tải thư viện vào `.venv`, ghi nhận vào `pyproject.toml` và cập nhật phiên bản chính xác vào `uv.lock`.
 * Khi **pull code mới từ nhóm về** (có thư viện mới từ người khác):
   ```sh

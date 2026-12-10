@@ -44,7 +44,7 @@ from f1_lap_time.demo_views import (
 ROOT = Path(__file__).resolve().parents[1]
 LOG = logging.getLogger(__name__)
 MODELS = ["M1", "M2", "M3", "M4"]
-MODEL_COLORS = ["#5f6f86", "#287b66", "#88549f", "#b34932"]
+MODEL_COLORS = ["#2563EB", "#059669", "#D97706", "#E11D48"]
 PRED_TITLE = "Thời gian dự đoán (s)"
 MEDIAN_TITLE = "Trung vị thời gian vòng (s)"
 FIELDS = (
@@ -57,33 +57,468 @@ FIELDS = (
     ("stint", "Số thứ tự stint", None),
     ("prior_tyre_laps", "Tuổi lốp đầu vòng", None),
 )
+SAAS_FONT = (
+    '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", '
+    '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+)
+SAAS_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 CSS = """
 <style>
-.stMainBlockContainer { max-width: 74rem; padding-top: 3rem; }
-[data-testid="stAppDeployButton"] { display: none; }
-[data-testid="stButton"] button, [data-testid="stSelectbox"] [role="combobox"] {
-    min-height: 44px;
+:root {
+    --bg-grouped: #f2f2f7;
+    --bg-cell: #ffffff;
+    --bg-elevated: #f9f9fb;
+    --label: #000000;
+    --label-2: rgba(60, 60, 67, 0.73);
+    --separator: rgba(60, 60, 67, 0.16);
+    --separator-strong: rgba(60, 60, 67, 0.26);
+    --fill-2: rgba(120, 120, 128, 0.12);
+    --segment-track: rgba(118, 118, 128, 0.12);
+    --accent: #007aff;
+    --accent-fill: #0071ec;
+    --accent-fill-hover: #0062ce;
+    --accent-text: #0062ce;
+    --glass-bg: rgba(255, 255, 255, 0.58);
+    --glass-border: rgba(255, 255, 255, 0.72);
+    --glass-highlight: rgba(255, 255, 255, 0.88);
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 22px;
+    --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+    --apple-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --apple-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-[data-testid="stCaptionContainer"] p { color: inherit; }
-[data-testid="stMetricLabel"] p { white-space: normal; }
-[data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
-[data-testid="stMetricValue"] > div { font-size: clamp(1.25rem, 3vw, 2rem); }
+
+html, body, [data-testid="stAppViewContainer"], .stApp {
+    font-family: var(--apple-font);
+    color: var(--label);
+    background-color: var(--bg-grouped);
+    background-image:
+        radial-gradient(circle at 10% 4%, rgba(0, 122, 255, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 90% 12%, rgba(52, 199, 89, 0.07) 0%, transparent 36%),
+        radial-gradient(circle at 50% 85%, rgba(255, 149, 0, 0.04) 0%, transparent 44%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+.stMainBlockContainer {
+    max-width: 72rem;
+    padding: 2rem 1.75rem 4rem;
+}
+
+[data-testid="stAppDeployButton"] { display: none; }
+
+/* Functional Layer 1: Sticky Top Liquid Glass Toolbar */
+[data-testid="stHeader"] {
+    background: var(--glass-bg) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border-bottom: 0.5px solid var(--separator);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+}
+
+/* Functional Layer 2: Liquid Glass Hero Frame */
+.saas-hero {
+    background: rgba(255, 255, 255, 0.64);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    border: 0.5px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    padding: 1.75rem 2rem;
+    margin-bottom: 1.25rem;
+    box-shadow:
+        inset 0 1px 0 var(--glass-highlight),
+        0 8px 32px rgba(0, 0, 0, 0.05),
+        0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.saas-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--apple-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent-text);
+    background: rgba(0, 122, 255, 0.09);
+    border: 0.5px solid rgba(0, 122, 255, 0.22);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    margin-bottom: 0.85rem;
+}
+.saas-hero h1 {
+    font-family: var(--apple-font);
+    font-size: clamp(1.9rem, 3.2vw, 2.45rem);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    margin: 0 0 0.5rem;
+    color: var(--label);
+}
+.saas-subtitle {
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--label-2);
+    margin: 0 0 1.25rem;
+    max-width: 54rem;
+}
+.saas-highlights {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+.saas-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    background: rgba(255, 255, 255, 0.78);
+    border: 0.5px solid rgba(60, 60, 67, 0.12);
+    border-radius: var(--radius-md);
+    padding: 0.75rem 0.95rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+.saas-pill-icon {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    display: grid;
+    place-items: center;
+    background: rgba(0, 122, 255, 0.11);
+    color: var(--accent-text);
+}
+.saas-pill-icon--green {
+    background: rgba(52, 199, 89, 0.14);
+    color: #047857;
+}
+.saas-pill-icon--amber {
+    background: rgba(255, 149, 0, 0.14);
+    color: #b45309;
+}
+.saas-pill-title {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--label);
+    line-height: 1.25;
+}
+.saas-pill-desc {
+    font-size: 0.76rem;
+    color: var(--label-2);
+    line-height: 1.3;
+}
+
+/* Headings inside Content Layer */
+.stApp h2, .stApp h3 {
+    font-family: var(--apple-font);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    color: var(--label);
+}
+.stApp h3 {
+    font-size: 1.2rem;
+    margin-top: 0;
+}
+
+/* Content Layer: Standard Opaque Grouped Cards (no glass on content per liquid-glass.md) */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: var(--bg-cell);
+    border: 0.5px solid var(--separator) !important;
+    border-radius: var(--radius-lg) !important;
+    padding: 1.4rem 1.6rem !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03), 0 1px 2px rgba(0, 0, 0, 0.02);
+    margin-bottom: 0.5rem;
+}
+
+/* Functional Layer 3: Liquid Glass Segmented Control */
+[data-testid="stRadio"] > div[role="radiogroup"][aria-orientation="horizontal"],
+[data-testid="stRadio"] > div[role="radiogroup"]:has(> label + label) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    background: var(--segment-track);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    backdrop-filter: blur(16px) saturate(160%);
+    border: 0.5px solid rgba(60, 60, 67, 0.12);
+    padding: 4px;
+    border-radius: 13px;
+    width: fit-content;
+    max-width: 100%;
+}
+[data-testid="stRadio"] > div[role="radiogroup"] > label {
+    min-height: 38px;
+    padding: 0.35rem 0.95rem;
+    border-radius: 9px;
+    margin: 0 !important;
+    cursor: pointer;
+    transition: background-color 0.25s var(--ease-sheet), box-shadow 0.25s var(--ease-sheet), transform 0.15s var(--ease-sheet);
+}
+[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) {
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 1),
+        0 2px 6px rgba(0, 0, 0, 0.08),
+        0 0 0 0.5px rgba(60, 60, 67, 0.08);
+}
+[data-testid="stRadio"] > div[role="radiogroup"] > label > div:first-child {
+    display: none;
+}
+[data-testid="stRadio"] > div[role="radiogroup"] > label p {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--label);
+}
+
+/* Functional Layer 4: Apple Glass & Prominent Glass Buttons */
+[data-testid="stButton"] button {
+    min-height: 44px;
+    border-radius: 999px;
+    font-family: var(--apple-font);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    padding: 0.5rem 1.45rem;
+    transition: transform 0.16s var(--ease-sheet), background-color 0.16s ease, box-shadow 0.16s ease;
+}
+[data-testid="stButton"] button:active:not(:disabled) {
+    transform: scale(0.975);
+}
+[data-testid="stButton"] button[kind="primary"] {
+    background: linear-gradient(180deg, #0a7cff 0%, var(--accent-fill) 100%);
+    border: 0.5px solid rgba(0, 98, 206, 0.45);
+    color: #ffffff;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.36),
+        0 4px 14px rgba(0, 113, 236, 0.28);
+}
+[data-testid="stButton"] button[kind="primary"]:hover:not(:disabled) {
+    background: linear-gradient(180deg, #0071ec 0%, var(--accent-fill-hover) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        0 6px 18px rgba(0, 113, 236, 0.35);
+}
+[data-testid="stButton"] button[kind="secondary"] {
+    background: rgba(255, 255, 255, 0.68);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(16px) saturate(180%);
+    border: 0.5px solid rgba(60, 60, 67, 0.18);
+    color: var(--accent-text);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        0 2px 6px rgba(0, 0, 0, 0.05);
+}
+[data-testid="stButton"] button[kind="secondary"]:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.88);
+}
+
+/* Inputs & Selectboxes */
+[data-testid="stSelectbox"] [role="combobox"],
+[data-testid="stTextInput"] input,
+[data-testid="stNumberInput"] input {
+    min-height: 44px;
+    border-radius: var(--radius-sm);
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+[data-testid="stTextInput"] [data-baseweb="input"],
+[data-testid="stNumberInput"] [data-baseweb="input"] {
+    background-color: var(--bg-cell);
+    border-radius: var(--radius-sm);
+    border-color: var(--separator-strong);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within,
+[data-testid="stTextInput"] [data-baseweb="input"]:focus-within,
+[data-testid="stNumberInput"] [data-baseweb="input"]:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+}
+
+/* Academic Metric Cells */
+[data-testid="stMetric"] {
+    background: var(--bg-elevated);
+    border-radius: var(--radius-md);
+    padding: 0.95rem 1.15rem;
+    border: 0.5px solid rgba(60, 60, 67, 0.12);
+}
+[data-testid="stMetricLabel"] p {
+    white-space: normal;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--label-2);
+}
+[data-testid="stMetricValue"] {
+    font-family: var(--apple-mono);
+    font-variant-numeric: tabular-nums;
+}
+[data-testid="stMetricValue"] > div {
+    font-size: clamp(1.3rem, 2.5vw, 1.85rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--label);
+}
+
+/* Captions, Expanders, Dataframes, Alerts */
+[data-testid="stCaptionContainer"] p {
+    color: var(--label-2);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+}
+[data-testid="stExpander"] {
+    border-radius: var(--radius-md);
+    border-color: var(--separator);
+    background-color: var(--bg-cell);
+}
+[data-testid="stAlert"] {
+    border-radius: var(--radius-md);
+}
+[data-testid="stDataFrame"] {
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard Focus Ring */
 button:focus-visible, a:focus-visible, input:focus-visible,
 [role="combobox"]:focus-visible, summary:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
 .stMainBlockContainer :is(button, input, summary, h1, h2, h3) { scroll-margin: 4rem; }
 [data-testid="stVegaLiteChart"] :is(.role-axis-label, .role-axis-title, .role-legend-label, .role-legend-title) text {
     fill: currentColor;
 }
-@media (max-width: 40rem) {
-    .stMainBlockContainer { padding-inline: 1rem; }
+
+/* Accessibility: Reduce Transparency, Increase Contrast, Reduce Motion */
+@media (prefers-reduced-transparency: reduce) {
+    [data-testid="stHeader"],
+    .saas-hero,
+    [data-testid="stRadio"] > div[role="radiogroup"][aria-orientation="horizontal"],
+    [data-testid="stButton"] button[kind="secondary"] {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: var(--bg-cell) !important;
+    }
+}
+
+@media (prefers-contrast: more) {
+    .saas-hero,
+    .saas-pill,
+    [data-testid="stVerticalBlockBorderWrapper"],
+    [data-testid="stMetric"] {
+        border-width: 1.5px !important;
+        border-color: rgba(0, 0, 0, 0.35) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        transition-duration: 0.001ms !important;
+        animation-duration: 0.001ms !important;
+    }
+}
+
+@media (max-width: 48rem) {
+    .saas-highlights { grid-template-columns: 1fr; }
+    .saas-hero { padding: 1.25rem; border-radius: var(--radius-md); }
+    .stMainBlockContainer { padding: 1.25rem 1rem 3rem; }
+    [data-testid="stVerticalBlockBorderWrapper"] { padding: 1rem !important; border-radius: var(--radius-md) !important; }
     [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
     [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 100%; }
 }
 </style>
 """
+
+HERO_HTML = """
+<section class="saas-hero">
+  <div class="saas-eyebrow">F1 Telemetry · Linear Regression · 2022–2025</div>
+  <h1>Dự đoán vòng đua F1</h1>
+  <p class="saas-subtitle">
+    Bảng điều khiển phân tích thời gian hoàn thành vòng đua Formula 1 theo giao thức chống rò rỉ dữ liệu:
+    tra cứu vòng thật, kiểm thử kịch bản giả định và so sánh bốn mô hình tuyến tính.
+  </p>
+  <div class="saas-highlights">
+    <div class="saas-pill">
+      <div class="saas-pill-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+      </div>
+      <div>
+        <div class="saas-pill-title">4 Mô hình M1–M4</div>
+        <div class="saas-pill-desc">OLS đến Ridge (α = 10)</div>
+      </div>
+    </div>
+    <div class="saas-pill">
+      <div class="saas-pill-icon saas-pill-icon--green">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      </div>
+      <div>
+        <div class="saas-pill-title">Temporal Split</div>
+        <div class="saas-pill-desc">Train 22–23 · Val 24 · Test 25</div>
+      </div>
+    </div>
+    <div class="saas-pill">
+      <div class="saas-pill-icon saas-pill-icon--amber">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </div>
+      <div>
+        <div class="saas-pill-title">Đơn vị LapTimeSec</div>
+        <div class="saas-pill-desc">Loại pit &amp; SC/VSC theo F1-03</div>
+      </div>
+    </div>
+  </div>
+</section>
+"""
+
+
+def register_saas_altair_theme() -> None:
+    def _theme():
+        return {
+            "config": {
+                "background": "transparent",
+                "view": {"strokeWidth": 0},
+                "font": SAAS_FONT,
+                "title": {
+                    "font": SAAS_FONT,
+                    "fontSize": 14,
+                    "fontWeight": 600,
+                    "color": "#0F172A",
+                    "anchor": "start",
+                    "offset": 12,
+                },
+                "axis": {
+                    "labelFont": SAAS_FONT,
+                    "titleFont": SAAS_FONT,
+                    "labelFontSize": 12,
+                    "titleFontSize": 12,
+                    "titleFontWeight": 600,
+                    "labelColor": "#475569",
+                    "titleColor": "#0F172A",
+                    "gridColor": "rgba(15, 23, 42, 0.08)",
+                    "gridDash": [3, 3],
+                    "domainColor": "rgba(15, 23, 42, 0.22)",
+                    "tickColor": "rgba(15, 23, 42, 0.22)",
+                    "titlePadding": 10,
+                },
+                "legend": {
+                    "labelFont": SAAS_FONT,
+                    "titleFont": SAAS_FONT,
+                    "labelFontSize": 12,
+                    "titleFontSize": 12,
+                    "titleFontWeight": 600,
+                    "labelColor": "#334155",
+                    "titleColor": "#0F172A",
+                    "symbolStrokeWidth": 3,
+                },
+            }
+        }
+
+    alt.themes.register("saas_glass", _theme)
+    alt.themes.enable("saas_glass")
 
 
 def prepared_laps(root: Path) -> pd.DataFrame:
@@ -374,23 +809,26 @@ def render_predictions(results: list[ModelPredictionResult], actual: float | Non
         frame = pd.DataFrame(
             {"model": [r.spec.model for r in valid], "seconds": [r.y_pred_s for r in valid]}
         )
-        chart = (
-            alt.Chart(frame, description="So sánh thời gian dự đoán giữa các mô hình")
-            .mark_circle(size=120, opacity=1)
-            .encode(
-                x=alt.X("seconds:Q", title=PRED_TITLE, scale=alt.Scale(zero=False, padding=20)),
-                y=alt.Y("model:N", title=None, sort=MODELS),
-                color=alt.Color(
-                    "model:N", scale=alt.Scale(domain=MODELS, range=MODEL_COLORS), legend=None
-                ),
-                tooltip=[
-                    alt.Tooltip("model:N", title="Mô hình"),
-                    alt.Tooltip("seconds:Q", title=PRED_TITLE, format=".3f"),
-                ],
-            )
-            .properties(height=190)
+        base = alt.Chart(frame, description="So sánh thời gian dự đoán giữa các mô hình").encode(
+            x=alt.X("seconds:Q", title=PRED_TITLE, scale=alt.Scale(zero=False, padding=28)),
+            y=alt.Y("model:N", title=None, sort=MODELS),
         )
-        st.altair_chart(chart, width="stretch")
+        bars = base.mark_bar(height=14, cornerRadiusEnd=7, opacity=0.88).encode(
+            color=alt.Color(
+                "model:N", scale=alt.Scale(domain=MODELS, range=MODEL_COLORS), legend=None
+            ),
+            tooltip=[
+                alt.Tooltip("model:N", title="Mô hình"),
+                alt.Tooltip("seconds:Q", title=PRED_TITLE, format=".3f"),
+            ],
+        )
+        labels = base.mark_text(
+            align="left", baseline="middle", dx=8, fontSize=12, fontWeight=600, color="#0F172A"
+        ).encode(text=alt.Text("seconds:Q", format=".3f"))
+        st.altair_chart(
+            (bars + labels).properties(height=195, title="So sánh nhanh giữa các mô hình (s)"),
+            width="stretch",
+        )
 
 
 def prediction_age_chart(frame: pd.DataFrame) -> alt.LayerChart:
@@ -421,8 +859,8 @@ def prediction_age_chart(frame: pd.DataFrame) -> alt.LayerChart:
     hover = alt.selection_point(
         fields=["age"], nearest=True, on="pointerover", clear="pointerout", empty=False
     )
-    rule = base.mark_rule(color="#596271").encode(
-        opacity=alt.condition(hover, alt.value(0.8), alt.value(0))
+    rule = base.mark_rule(color="#64748B").encode(
+        opacity=alt.condition(hover, alt.value(0.85), alt.value(0))
     )
     targets = base.mark_point(opacity=0).encode(tooltip=tooltip).add_params(hover)
     layers = lines + rule + targets
@@ -443,25 +881,40 @@ def prediction_age_chart(frame: pd.DataFrame) -> alt.LayerChart:
             if not bands.empty:
                 shading = (
                     alt.Chart(bands)
-                    .mark_rect(color="#808080", opacity=0.18)
+                    .mark_rect(color="#64748B", opacity=0.12)
                     .encode(x="start:Q", x2="end:Q")
                 )
                 layers = shading + layers
             boundaries = (
                 alt.Chart(pd.DataFrame({"age": [lo, hi]}))
-                .mark_rule(strokeDash=[3, 3])
+                .mark_rule(strokeDash=[3, 3], color="#64748B")
                 .encode(x="age:Q")
             )
             layers = boundaries + layers
-    return layers.properties(height=300, description="Dự đoán M1–M4 khi chỉ thay tuổi lốp đầu vòng")
+    return layers.properties(
+        height=320,
+        title="Xu hướng thời gian dự đoán theo tuổi lốp (M1–M4)",
+        description="Dự đoán M1–M4 khi chỉ thay tuổi lốp đầu vòng",
+    )
 
 
 def actual_age_chart(frame: pd.DataFrame) -> alt.Chart:
     return (
         alt.Chart(frame, description="Trung vị thời gian vòng theo tuổi lốp đầu vòng quan sát được")
-        .mark_line(
-            point=alt.OverlayMarkDef(size=45, filled=True, color=MODEL_COLORS[1]),
-            color=MODEL_COLORS[1],
+        .mark_area(
+            line={"color": MODEL_COLORS[1], "strokeWidth": 2.8},
+            point=alt.OverlayMarkDef(size=55, filled=True, color=MODEL_COLORS[1]),
+            color=alt.Gradient(
+                gradient="linear",
+                stops=[
+                    alt.GradientStop(color="rgba(5, 150, 105, 0.28)", offset=0),
+                    alt.GradientStop(color="rgba(5, 150, 105, 0.02)", offset=1),
+                ],
+                x1=1,
+                x2=1,
+                y1=0,
+                y2=1,
+            ),
         )
         .encode(
             x=alt.X("age:Q", title=AGE_TITLE, axis=alt.Axis(tickMinStep=1)),
@@ -472,7 +925,7 @@ def actual_age_chart(frame: pd.DataFrame) -> alt.Chart:
                 alt.Tooltip("n_laps:Q", title="Số vòng", format="d"),
             ],
         )
-        .properties(height=300)
+        .properties(height=320, title="Trung vị thời gian vòng thực tế theo tuổi lốp (2024)")
     )
 
 
@@ -551,8 +1004,9 @@ def render_tyre_charts(laps: pd.DataFrame, event: str | None, compound: str | No
 
 def main() -> None:
     st.set_page_config(page_title="Dự đoán vòng đua F1", layout="wide")
+    register_saas_altair_theme()
     st.html(CSS)
-    st.title("Dự đoán vòng đua F1")
+    st.html(HERO_HTML)
     season = st.radio(
         "Mùa giải",
         [2025, 2024],
@@ -600,100 +1054,105 @@ def main() -> None:
         frame = frame.set_index("row_id")
         if frame.empty:
             st.info("Chưa có vòng thật 2024 để tra cứu.")
-    lap = lookup_lap(frame, season)
-    source = (season, None if lap is None else lap.name)
-    if st.session_state.get("editor_source") != source:
-        st.session_state.editor_source = source
-        set_lap(
-            VALIDATION_SAMPLE_FORM_DEFAULTS if lap is None else lap_form_values(lap),
-            hypothetical=lap is None,
-        )
-    if lap is not None and st.session_state.hypothetical:
-        if st.button("Khôi phục vòng thật đã chọn", key="restore_lap"):
-            set_lap(lap_form_values(lap))
-    real = lap is not None and not st.session_state.hypothetical
-    if season == 2025:
-        if real:
-            render_final_lap(lap, winner)
-        if metrics is not None:
-            render_final_metrics(metrics)
+    with st.container(border=True):
+        lap = lookup_lap(frame, season)
+        source = (season, None if lap is None else lap.name)
+        if st.session_state.get("editor_source") != source:
+            st.session_state.editor_source = source
+            set_lap(
+                VALIDATION_SAMPLE_FORM_DEFAULTS if lap is None else lap_form_values(lap),
+                hypothetical=lap is None,
+            )
+        if lap is not None and st.session_state.hypothetical:
+            if st.button("Khôi phục vòng thật đã chọn", key="restore_lap"):
+                set_lap(lap_form_values(lap))
+        real = lap is not None and not st.session_state.hypothetical
+        if season == 2025:
+            if real:
+                render_final_lap(lap, winner)
+            if metrics is not None:
+                render_final_metrics(metrics)
 
-    st.divider()
-    context = editor_options(root)
-    validation = render_editor(
-        context["options"], st.session_state.hypothetical, context["train_categories"], context
-    )
-    if not real or season == 2024:
-        if st.button("Dự đoán", key="predict", type="primary", disabled=not validation.ok):
-            with st.spinner("Đang chạy pipeline…", show_time=True):
-                selected = tuple(specs) if season == 2024 else (() if winner is None else (winner,))
+    with st.container(border=True):
+        context = editor_options(root)
+        validation = render_editor(
+            context["options"], st.session_state.hypothetical, context["train_categories"], context
+        )
+        if not real or season == 2024:
+            if st.button("Dự đoán", key="predict", type="primary", disabled=not validation.ok):
+                with st.spinner("Đang chạy pipeline…", show_time=True):
+                    selected = (
+                        tuple(specs) if season == 2024 else (() if winner is None else (winner,))
+                    )
+                    bundles = [
+                        verified_model(
+                            root, artifacts, spec, artifact_modified(artifacts / spec.artifact_path)
+                        )
+                        for spec in selected
+                    ]
+                    st.session_state.predictions = predict_all_models(
+                        validation.row_dict, bundles, warning_context=context
+                    )
+                    if season == 2025:
+                        st.rerun()
+                    if season == 2024:
+                        st.session_state.trend = predict_tyre_trend(
+                            validation.row_dict,
+                            bundles,
+                            sweep_ages(validation.row_dict, context["tyre_domains"]),
+                            warning_context=context,
+                        )
+                        st.rerun()
+
+        actual = None
+        if season == 2024 and real:
+            if st.button("Xem đáp án", key="reveal"):
+                st.session_state.answer = True
+            if st.session_state.answer:
+                actual = float(lap["LapTimeSec"])
+                st.metric("Thời gian thực tế", seconds(actual))
+        if st.session_state.predictions:
+            render_predictions(st.session_state.predictions, actual)
+
+    with st.container(border=True):
+        if season == 2025:
+            if metrics is not None and st.checkbox(
+                "Phân tích final test 2025", key="final_analysis"
+            ):
+                final_view(frame)
+        else:
+            section = st.selectbox(
+                "Khám phá validation 2024",
+                [
+                    "Tuổi lốp",
+                    "So sánh M1–M4",
+                    "Sai số theo chặng",
+                    "Hệ số M4 và α",
+                    "Hai tay đua",
+                    "LapNumber × Compound",
+                ],
+                key="analysis_section",
+            )
+            if section == "Tuổi lốp":
+                render_tyre_charts(
+                    frame, st.session_state.input_event_name, st.session_state.input_compound
+                )
+            elif section == "So sánh M1–M4":
+                comparison_view(root, specs)
+            elif section == "Sai số theo chặng":
+                event_view(root, specs)
+            elif section == "Hệ số M4 và α":
+                coefficient_view(root, specs)
+            elif validation.ok:
                 bundles = [
                     verified_model(
                         root, artifacts, spec, artifact_modified(artifacts / spec.artifact_path)
                     )
-                    for spec in selected
+                    for spec in specs
                 ]
-                st.session_state.predictions = predict_all_models(
-                    validation.row_dict, bundles, warning_context=context
-                )
-                if season == 2025:
-                    st.rerun()
-                if season == 2024:
-                    st.session_state.trend = predict_tyre_trend(
-                        validation.row_dict,
-                        bundles,
-                        sweep_ages(validation.row_dict, context["tyre_domains"]),
-                        warning_context=context,
-                    )
-                    st.rerun()
-
-    actual = None
-    if season == 2024 and real:
-        if st.button("Xem đáp án", key="reveal"):
-            st.session_state.answer = True
-        if st.session_state.answer:
-            actual = float(lap["LapTimeSec"])
-            st.metric("Thời gian thực tế", seconds(actual))
-    if st.session_state.predictions:
-        render_predictions(st.session_state.predictions, actual)
-
-    st.divider()
-    if season == 2025:
-        if metrics is not None and st.checkbox("Phân tích final test 2025", key="final_analysis"):
-            final_view(frame)
-    else:
-        section = st.selectbox(
-            "Khám phá validation 2024",
-            [
-                "Tuổi lốp",
-                "So sánh M1–M4",
-                "Sai số theo chặng",
-                "Hệ số M4 và α",
-                "Hai tay đua",
-                "LapNumber × Compound",
-            ],
-            key="analysis_section",
-        )
-        if section == "Tuổi lốp":
-            render_tyre_charts(
-                frame, st.session_state.input_event_name, st.session_state.input_compound
-            )
-        elif section == "So sánh M1–M4":
-            comparison_view(root, specs)
-        elif section == "Sai số theo chặng":
-            event_view(root, specs)
-        elif section == "Hệ số M4 và α":
-            coefficient_view(root, specs)
-        elif validation.ok:
-            bundles = [
-                verified_model(
-                    root, artifacts, spec, artifact_modified(artifacts / spec.artifact_path)
-                )
-                for spec in specs
-            ]
-            exploration_view(frame, validation.row_dict, bundles, context, section)
-        else:
-            st.info("Sửa các đầu vào chưa hợp lệ trước khi khảo sát.")
+                exploration_view(frame, validation.row_dict, bundles, context, section)
+            else:
+                st.info("Sửa các đầu vào chưa hợp lệ trước khi khảo sát.")
 
 
 if __name__ == "__main__":
