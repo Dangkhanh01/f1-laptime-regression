@@ -10,6 +10,8 @@ các mô hình và diễn giải kết quả trên dữ liệu nhiều mùa gi�
 và hoàn thành [app Streamlit F1-07](docs/tasks/F1-07-demo-app.md) để bàn giao cho Nguyên quay
 [video F1-09](docs/tasks/F1-09-demo-video.md).
 
+[Cài đặt và chạy app demo trên máy của bạn](#chạy-ứng-dụng-demo-streamlit-f1-07)
+
 ## Mục tiêu
 
 - Xác định bài toán dự đoán lap time, đơn vị target và thời điểm các thông tin đầu vào có sẵn.
@@ -165,15 +167,45 @@ từ bước trước.
 
 ## Chạy ứng dụng demo Streamlit (F1-07)
 
-Từ gốc repo, chạy các lệnh sau với bản clone có đầy đủ lịch sử Git:
+### Cài đặt lần đầu
+
+Cài [Git](https://git-scm.com/downloads) và [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Mở Terminal (PowerShell trên Windows). Nếu chưa có dự án trên máy, chạy hai lệnh sau để lấy
+đủ lịch sử Git cho bước khôi phục mô hình.
+
+```sh
+git clone https://github.com/Dangkhanh01/f1-laptime-regression.git
+cd f1-laptime-regression
+```
+
+Nếu đã clone dự án, mở Terminal ngay trong thư mục chứa `pyproject.toml`.
+Chạy lần lượt bốn lệnh sau để cài môi trường Python 3.11.9, chuẩn bị dữ liệu,
+khôi phục bốn mô hình và kiểm tra kết quả.
 
 ```sh
 uv sync --locked --python 3.11.9
 uv run --locked python -m scripts.prepare_data
 uv run --locked python -m scripts.restore_pipelines
 uv run --locked python -m scripts.final_evaluation
-uv run --locked streamlit run app/main.py
 ```
+
+### Mở app sau khi cài
+
+Mỗi lần dùng, mở Terminal trong thư mục dự án và chạy lệnh sau. Tùy chọn
+`--server.showEmailPrompt=false` bỏ qua bước nhập email.
+
+```sh
+uv run --locked streamlit run app/main.py --server.showEmailPrompt=false --server.address=127.0.0.1
+```
+
+Mở [app trên máy của bạn](http://127.0.0.1:8501) trong trình duyệt. Nếu Terminal hiển thị
+một cổng khác, mở địa chỉ ghi ở dòng `URL`. Giữ Terminal mở khi dùng app và nhấn
+`Ctrl+C` trong Terminal để dừng.
+
+Để thử nhanh, giữ vòng mặc định ở mùa 2025 rồi bấm **Xem đáp án**. Bạn sẽ thấy
+M4 dự đoán **99,183 s** và thời gian thực tế là **98,403 s**.
+
+### Dữ liệu và mô hình của demo
 
 Dữ liệu nguồn đã có trong `data/raw/`. Lệnh chuẩn bị tạo `data/processed/` để app tra
 vòng thật theo `row_id`. Lệnh khôi phục mặc định chỉ xác minh bốn run trong
