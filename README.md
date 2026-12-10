@@ -176,17 +176,27 @@ uv run --locked streamlit run app/main.py
 ```
 
 Dữ liệu nguồn đã có trong `data/raw/`. Lệnh chuẩn bị tạo `data/processed/` để app tra
-vòng thật theo `row_id`. Lệnh khôi phục dùng bốn run trong
+vòng thật theo `row_id`. Lệnh khôi phục mặc định chỉ xác minh bốn run trong
 [bảng so sánh F1-06](reports/models/comparison.csv) và kiểm tra SHA-256 của mỗi
-`artifacts/<model>/<run_id>/pipeline.joblib`. Nếu bản tái tạo khác SHA-256, lấy file
-gốc từ thành viên bàn giao và đặt đúng đường dẫn trong `metadata.json` của run.
+`artifacts/<model>/<run_id>/pipeline.joblib`. Nếu thiếu file gốc, nhận thư mục bàn giao
+chứa `artifacts/<model>/<run_id>/pipeline.joblib` (hoặc `<model>/<run_id>/pipeline.joblib`), rồi chạy:
+
+```sh
+uv run --locked python -m scripts.restore_pipelines --source-dir "DUONG_DAN_BAN_GIAO"
+```
+
+Lệnh kiểm tra model/run/checksum trước khi chép, giữ file hợp lệ đang có và từ chối
+ghi đè file sai. Di chuyển file sai ra ngoài đường dẫn artifact trước khi tiếp nhận lại.
+`--rebuild` là lựa chọn tái huấn luyện riêng; train thành công không chứng minh binary
+tương đương. Chỉ nhận bản tái tạo nếu SHA-256 khớp nguyên bản; không sửa checksum.
 Thư mục `artifacts/` nằm local và được Git bỏ qua.
 
 App mở ở mùa 2025 với dự đoán M4 đã lưu. Hai file
 [CSV theo vòng](reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_predictions.csv)
 và [JSON tổng hợp](reports/models/M4/m4-a10-20261202T043843Z-6db65b4f/final_test_summary.json)
 lấy từ [bàn giao F1-06](docs/tasks/F1-06-models-evaluation.md).
-Lệnh `scripts.final_evaluation` ở trên xác minh bộ kết quả đã công bố. Khi thiếu bộ
+Lệnh `scripts.final_evaluation` ở trên chỉ xác minh bộ kết quả đã công bố, không dùng
+`--record` khi kiểm tra demo. Chỉ chạy khi cả bốn pipeline đã xác minh. Khi thiếu bộ
 kết quả 2025, app có nút chuyển sang mùa 2024.
 
 Ở mùa 2024, bấm **Dự đoán** để so sánh bốn pipeline. Chọn **Dữ liệu thực tế 2024**
