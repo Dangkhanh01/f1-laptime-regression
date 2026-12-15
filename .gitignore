@@ -18,3 +18,14 @@ tmp/
 /data/processed/base.csv
 /data/processed/splits.csv
 /data/processed/metadata.json
+
+# Keep tracked report assets and final_report.pdf; ignore local/draft report files.
+/reports/*
+!/reports/.gitkeep
+!/reports/final_report.pdf
+!/reports/data-inventory/
+!/reports/data-preparation/
+!/reports/demo/
+!/reports/eda/
+!/reports/models/
+!/reports/protocol_survey.json
